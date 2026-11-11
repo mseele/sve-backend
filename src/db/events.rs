@@ -4,7 +4,7 @@ use crate::models::{
     EventType, LifecycleStatus, PartialEvent, PaymentMethod,
 };
 use anyhow::{Result, anyhow, bail};
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use itertools::Itertools;
 use sqlx::{
     PgConnection, PgPool, Postgres, QueryBuilder, Row, postgres::PgRow, query,
@@ -873,10 +873,12 @@ async fn save_event_manager_recipients(
     event_id: &EventId,
     manager_recipients: Vec<String>,
 ) -> Result<()> {
-    query("DELETE FROM event_manager_recipients WHERE event_id = $1")
-        .bind(event_id.get_ref())
-        .execute(&mut *conn)
-        .await?;
+    sqlx::query!(
+        "DELETE FROM event_manager_recipients WHERE event_id = $1",
+        event_id.get_ref()
+    )
+    .execute(&mut *conn)
+    .await?;
 
     if !manager_recipients.is_empty() {
         let mut query_builder: QueryBuilder<Postgres> =
@@ -1073,6 +1075,75 @@ WHERE
     Ok(())
 }
 
+/// Return eligible events of either type whose earliest structured date is on
+/// the target Europe/Berlin calendar date and has not been reminded for this
+/// lead time.
+pub(crate) async fn get_manager_reminder_events(
+    pool: &PgPool,
+    target_date: NaiveDate,
+    lead_days: i32,
+) -> Result<Vec<Event>> {
+    let mut conn = pool.acquire().await?;
+    let event_ids: Vec<EventId> = sqlx::query_scalar!(
+        r#"
+SELECT e.id
+FROM events e
+INNER JOIN (
+    SELECT event_id, MIN(date) AS date
+    FROM event_dates
+    GROUP BY event_id
+) earliest_date ON earliest_date.event_id = e.id
+WHERE e.lifecycle_status IN ('Review', 'Published', 'Running')
+    AND (earliest_date.date AT TIME ZONE 'Europe/Berlin')::date = $1
+    AND EXISTS (
+        SELECT 1
+        FROM event_manager_recipients emr
+        WHERE emr.event_id = e.id
+    )
+    AND NOT EXISTS (
+        SELECT 1
+        FROM event_manager_reminder_sends sent
+        WHERE sent.event_id = e.id
+            AND sent.lead_days = $2
+    )
+ORDER BY e.id"#,
+        target_date,
+        lead_days
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .map(Into::into)
+    .collect();
+
+    if event_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let mut events = fetch_events(&mut conn, event_ids, true).await?;
+    insert_event_manager_recipients(&mut conn, &mut events).await?;
+    Ok(events)
+}
+
+/// Record successful manager reminder delivery for one event and lead time.
+pub(crate) async fn mark_manager_reminder_sent(
+    pool: &PgPool,
+    event_id: &EventId,
+    lead_days: i32,
+) -> Result<()> {
+    sqlx::query!(
+        r#"INSERT INTO event_manager_reminder_sends (event_id, lead_days)
+        VALUES ($1, $2)
+        ON CONFLICT (event_id, lead_days) DO NOTHING"#,
+        event_id.get_ref(),
+        lead_days
+    )
+    .execute(pool)
+    .await?;
+
+    Ok(())
+}
+
 /// Return the id's of all events in status 'Running'
 /// where all event dates are in the past.
 pub(crate) async fn get_all_finished_event_ids(pool: &PgPool) -> Result<Vec<EventId>> {
@@ -1244,11 +1315,12 @@ mod db_integration_tests {
         .await?;
         let event_id = before_delete.id;
         delete_event(&pool, event_id).await?;
-        let recipient_count: i64 =
-            sqlx::query_scalar("SELECT COUNT(*) FROM event_manager_recipients WHERE event_id = $1")
-                .bind(event_id.get_ref())
-                .fetch_one(&pool)
-                .await?;
+        let recipient_count: i64 = sqlx::query_scalar!(
+            "SELECT COUNT(*) AS \"count!\" FROM event_manager_recipients WHERE event_id = $1",
+            event_id.get_ref()
+        )
+        .fetch_one(&pool)
+        .await?;
         assert_eq!(recipient_count, 0);
 
         Ok(())
