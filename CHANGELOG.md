@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.19.0] - 2026-11-15
+
+### Features
+
+- Persist private manager recipients
+- Send seven-day manager reminders
+
 ## [2.18.0] - 2026-11-09
 
 ### Documentation
