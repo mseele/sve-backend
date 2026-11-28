@@ -350,25 +350,30 @@ pub(crate) async fn update_payment(
     .await?;
 
     if payment_method == PaymentMethod::SepaDirectDebit {
-        return Err(SepaPaymentNotAllowed.into());
-    }
-
-    match update_payment {
-        true => {
-            query!(
-                r#"UPDATE event_bookings SET payment_confirmed_at = NOW() WHERE id = $1"#,
-                booking_id,
-            )
-            .execute(&mut *tx)
-            .await?;
+        if !update_payment {
+            return Err(SepaPaymentNotAllowed.into());
         }
-        false => {
-            query!(
-                r#"UPDATE event_bookings SET payment_confirmed_at = NULL WHERE id = $1"#,
-                booking_id,
-            )
-            .execute(&mut *tx)
-            .await?;
+        // Payed means sepa exported for SEPA bookings: the stamp keeps the
+        // booking out of future SEPA XML exports.
+        mark_sepa_exported(&mut *tx, &[booking_id]).await?;
+    } else {
+        match update_payment {
+            true => {
+                query!(
+                    r#"UPDATE event_bookings SET payment_confirmed_at = NOW() WHERE id = $1"#,
+                    booking_id,
+                )
+                .execute(&mut *tx)
+                .await?;
+            }
+            false => {
+                query!(
+                    r#"UPDATE event_bookings SET payment_confirmed_at = NULL WHERE id = $1"#,
+                    booking_id,
+                )
+                .execute(&mut *tx)
+                .await?;
+            }
         }
     }
 
@@ -1623,7 +1628,7 @@ mod db_integration_tests {
     }
 
     #[sqlx::test]
-    async fn test_update_payment_rejects_sepa(pool: PgPool) -> Result<()> {
+    async fn test_update_payment_marks_sepa_booking_as_payed(pool: PgPool) -> Result<()> {
         let partial = PartialEvent {
             event_type: Some(EventType::Events),
             lifecycle_status: Some(LifecycleStatus::Published),
@@ -1687,10 +1692,110 @@ mod db_integration_tests {
         .await?;
         let booking_id = booking_row.id;
 
-        let result = update_payment(&pool, booking_id, true).await;
+        update_payment(&pool, booking_id, true).await?;
+
+        let sepa_row = query!(
+            r#"SELECT sepa_exported_at FROM event_bookings WHERE id = $1"#,
+            booking_id
+        )
+        .fetch_one(&pool)
+        .await?;
+        assert!(sepa_row.sepa_exported_at.is_some());
+
+        let payment_row = query!(
+            r#"SELECT payment_confirmed_at FROM event_bookings WHERE id = $1"#,
+            booking_id
+        )
+        .fetch_one(&pool)
+        .await?;
+        assert!(payment_row.payment_confirmed_at.is_none());
+
+        let mut conn = pool.acquire().await?;
+        let eligible = get_sepa_eligible_bookings(&mut conn, event_id).await?;
+        assert!(eligible.is_empty());
+
+        Ok(())
+    }
+
+    #[sqlx::test]
+    async fn test_update_payment_rejects_unmarking_sepa(pool: PgPool) -> Result<()> {
+        let partial = PartialEvent {
+            event_type: Some(EventType::Events),
+            lifecycle_status: Some(LifecycleStatus::Published),
+            name: Some("SEPA Unmark".to_string()),
+            sort_index: Some(1),
+            short_description: Some("Short".to_string()),
+            description: Some("Full".to_string()),
+            image: Some("test.png".to_string()),
+            light: Some(false),
+            duration_in_minutes: Some(90),
+            max_subscribers: Some(20),
+            max_waiting_list: Some(5),
+            price_member: Some("50.00".parse().unwrap()),
+            price_non_member: Some("60.00".parse().unwrap()),
+            location: Some("Hall".to_string()),
+            booking_template: Some("Template".to_string()),
+            payment_account: Some("Account".to_string()),
+            external_operator: Some(false),
+            dates: Some(vec![Utc::now()]),
+            payment_method: Some(PaymentMethod::SepaDirectDebit),
+            ..Default::default()
+        };
+
+        let (event, _) = crate::db::events::write_event(&pool, partial).await?;
+        let event_id = event.id;
+
+        query!(
+            r#"INSERT INTO event_subscribers (first_name, last_name, street, city, email, phone, member)
+            VALUES ($1, $2, $3, $4, $5, $6, $7)"#,
+            "Dave",
+            "Brown",
+            "North St",
+            "Vienna",
+            "dave@example.com",
+            None::<String>,
+            false
+        )
+        .execute(&pool)
+        .await?;
+
+        let subscriber_row =
+            query!(r#"SELECT id FROM event_subscribers WHERE email = 'dave@example.com'"#,)
+                .fetch_one(&pool)
+                .await?;
+        let subscriber_id = subscriber_row.id;
+
+        let booking_row = query!(
+            r#"INSERT INTO event_bookings (event_id, subscriber_id, enrolled, pre_booking, canceled, payment_id, iban, payment_confirmed_at)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+            RETURNING id"#,
+            event_id.get_ref(),
+            subscriber_id,
+            true,
+            false,
+            None::<DateTime<Utc>>,
+            "pay_sepa_unmark",
+            Some("DE89370400440532013000"),
+            None::<DateTime<Utc>>,
+        )
+        .fetch_one(&pool)
+        .await?;
+        let booking_id = booking_row.id;
+
+        update_payment(&pool, booking_id, true).await?;
+
+        let result = update_payment(&pool, booking_id, false).await;
         assert!(result.is_err());
         let err = result.unwrap_err().to_string();
         assert!(err.contains("Cannot update payment for SEPA bookings"));
+
+        let sepa_row = query!(
+            r#"SELECT sepa_exported_at FROM event_bookings WHERE id = $1"#,
+            booking_id
+        )
+        .fetch_one(&pool)
+        .await?;
+        assert!(sepa_row.sepa_exported_at.is_some());
 
         Ok(())
     }
