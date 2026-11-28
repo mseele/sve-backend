@@ -5,6 +5,7 @@ pub(crate) mod csv;
 pub(crate) mod dvh;
 pub(crate) mod events;
 pub(crate) mod export;
+pub(crate) mod ics;
 pub(crate) mod jwks;
 pub(crate) mod membership;
 pub(crate) mod news;
