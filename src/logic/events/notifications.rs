@@ -209,10 +209,7 @@ pub(crate) async fn send_manager_event_reminders(
                 "Operative Erinnerung zum bevorstehenden Event",
                 "Veranstaltung",
             ),
-            EventType::Fitness => (
-                "Operative Erinnerung zum bevorstehenden Kurs",
-                "Kurs",
-            ),
+            EventType::Fitness => ("Operative Erinnerung zum bevorstehenden Kurs", "Kurs"),
         };
         let mut body = format!(
             "{}\n\n{}: {}\nTermine:\n{}\nOrt: {}\nAnmeldungen: {}\nWarteliste: {}\nFreie Plätze: {}",
