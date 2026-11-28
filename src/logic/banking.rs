@@ -56,10 +56,7 @@ fn is_sepa_banking_day(date: NaiveDate) -> bool {
         return false;
     }
     let easter = easter_sunday(date.year());
-    if date == easter - Duration::days(2) || date == easter + Duration::days(1) {
-        return false;
-    }
-    true
+    !(date == easter - Duration::days(2) || date == easter + Duration::days(1))
 }
 
 fn add_sepa_banking_days(from: NaiveDate, count: u32) -> NaiveDate {
