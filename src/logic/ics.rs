@@ -129,7 +129,6 @@ fn attachment(name: &str, ics: String) -> EmailAttachment {
 mod tests {
     use bigdecimal::BigDecimal;
     use chrono::{TimeZone, Utc};
-
     use pretty_assertions::assert_eq;
 
     use crate::models::{EmailType, Event, EventType, LifecycleStatus, PaymentMethod};
