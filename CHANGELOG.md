@@ -2,6 +2,21 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.20.0] - 2026-11-28
+
+### Documentation
+
+- Record calendar attachment decision
+
+### Features
+
+- Add calendar attachment builder
+- Attach calendar files to booking mails
+
+### Styling
+
+- Group test imports per repo convention
+
 ## [2.19.0] - 2026-11-15
 
 ### Features
