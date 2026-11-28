@@ -12,7 +12,7 @@ use sqlx::PgPool;
 use tracing::{error, info, warn};
 
 use super::csv::PaymentRecord;
-use super::{banking, template};
+use super::{banking, ics, template};
 use crate::db::BookingResult;
 use crate::email;
 use crate::error::ValidationError;
@@ -138,6 +138,24 @@ pub(crate) async fn update(
         let message_type: MessageType = event.event_type.into();
         let mut messages = Vec::new();
 
+        let mut calendar_attachments = Vec::new();
+        if let Some(published) = ics::publish_calendar(
+            &event,
+            &email_account,
+            &format!("termine-{}.ics", event.name),
+        ) {
+            calendar_attachments.push(published);
+        }
+        if let Some(removed) = ics::cancel_calendar(
+            &event,
+            &email_account,
+            &removed_dates,
+            &format!("entfallen-{}.ics", event.name),
+        ) {
+            calendar_attachments.push(removed);
+        }
+        let attachments = (!calendar_attachments.is_empty()).then_some(calendar_attachments);
+
         for (booking, _, _) in bookings {
             let body =
                 template::render_schedule_change(template, &booking, &event, &removed_dates)?;
@@ -149,9 +167,15 @@ pub(crate) async fn update(
             )?;
 
             messages.push(
-                Email::new(message_type, booking.email, subject.clone(), body, None)
-                    .with_html(html_body)
-                    .into_message(&email_account, email_gateway)?,
+                Email::new(
+                    message_type,
+                    booking.email,
+                    subject.clone(),
+                    body,
+                    attachments.clone(),
+                )
+                .with_html(html_body)
+                .into_message(&email_account, email_gateway)?,
             );
         }
 
@@ -376,13 +400,15 @@ pub(crate) async fn cancel_booking(
         None,
         None,
     )?;
+    let cancellation_attachments = ics::cancelled_calendar(&event, &email_account, &event.dates)
+        .map(|attachment| vec![attachment]);
     messages.push(
         Email::new(
             message_type,
             canceled_booking.email.clone(),
             subject,
             body,
-            None,
+            cancellation_attachments,
         )
         .with_html(html_body)
         .with_bcc(email_account.address.clone())
@@ -401,12 +427,20 @@ pub(crate) async fn cancel_booking(
             Some(false),
             None,
         )?;
+        let promotion_attachments =
+            ics::event_calendar(&event, &email_account).map(|attachment| vec![attachment]);
 
         messages.push(
-            Email::new(message_type, new_booking.email.clone(), subject, body, None)
-                .with_html(html_body)
-                .with_bcc(email_account.address.clone())
-                .into_message(&email_account, email_gateway)?,
+            Email::new(
+                message_type,
+                new_booking.email.clone(),
+                subject,
+                body,
+                promotion_attachments,
+            )
+            .with_html(html_body)
+            .with_bcc(email_account.address.clone())
+            .into_message(&email_account, email_gateway)?,
         );
     }
 
@@ -765,8 +799,20 @@ PS: Ab sofort erhältst Du automatisch eine E-Mail, sobald neue {} online sind.
         body.push_str(&ps);
     }
 
-    let mut email = Email::new(message_type, booking.email.clone(), subject, body, None)
-        .with_bcc(email_account.address.clone());
+    let attachments = if booked {
+        ics::event_calendar(event, &email_account).map(|attachment| vec![attachment])
+    } else {
+        None
+    };
+
+    let mut email = Email::new(
+        message_type,
+        booking.email.clone(),
+        subject,
+        body,
+        attachments,
+    )
+    .with_bcc(email_account.address.clone());
 
     if let Some(html_body) = html_body {
         email = email.with_html(html_body);
@@ -1794,6 +1840,282 @@ mod events_integration_tests {
         .0;
 
         send_booking_mail(&booking, &event, false, "PAY123".to_string(), &mock_sender).await?;
+
+        Ok(())
+    }
+
+    async fn insert_booking(
+        pool: &PgPool,
+        event_id: &EventId,
+        email: &str,
+        enrolled: bool,
+    ) -> Result<i32> {
+        let subscriber_id: i32 = sqlx::query_scalar!(
+            "INSERT INTO event_subscribers (first_name, last_name, street, city, email, member) \
+             VALUES ('Erika', 'Musterfrau', 'Str', 'Stadt', $1, true) RETURNING id",
+            email,
+        )
+        .fetch_one(pool)
+        .await?;
+        Ok(sqlx::query_scalar!(
+            "INSERT INTO event_bookings (event_id, subscriber_id, enrolled, pre_booking, payment_id) \
+             VALUES ($1, $2, $3, false, $4) RETURNING id",
+            event_id.get_ref(),
+            subscriber_id,
+            enrolled,
+            format!("pay-{email}"),
+        )
+        .fetch_one(pool)
+        .await?)
+    }
+
+    #[sqlx::test]
+    async fn test_cancel_booking_mails_carry_calendars(pool: PgPool) -> Result<()> {
+        let now = Utc::now();
+        let event = db::write_event(
+            &pool,
+            PartialEvent {
+                event_type: Some(EventType::Fitness),
+                lifecycle_status: Some(LifecycleStatus::Published),
+                name: Some("Cancel Calendar Event".to_string()),
+                sort_index: Some(0),
+                short_description: Some("Short".to_string()),
+                description: Some("Desc".to_string()),
+                image: Some("img.png".to_string()),
+                light: Some(true),
+                dates: Some(vec![now + Duration::try_days(30).unwrap()]),
+                duration_in_minutes: Some(60),
+                max_subscribers: Some(1),
+                max_waiting_list: Some(5),
+                price_member: Some(BigDecimal::from(20)),
+                price_non_member: Some(BigDecimal::from(25)),
+                location: Some("Location".to_string()),
+                booking_template: Some("Template".to_string()),
+                payment_account: Some("DE1234".to_string()),
+                external_operator: Some(false),
+                ..Default::default()
+            },
+        )
+        .await?
+        .0;
+
+        let enrolled_booking_id =
+            insert_booking(&pool, &event.id, "enrolled@example.com", true).await?;
+        insert_booking(&pool, &event.id, "waiting@example.com", false).await?;
+
+        let (mock_sender, captured) = mock_email_gateway(vec![(
+            crate::models::EmailType::Fitness,
+            "fitness@example.com",
+        )]);
+
+        cancel_booking(&pool, enrolled_booking_id, &mock_sender).await?;
+
+        let messages = captured
+            .lock()
+            .unwrap()
+            .iter()
+            .flat_map(|(_, messages)| messages.iter())
+            .map(|message| String::from_utf8(message.formatted()).unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            messages.len(),
+            2,
+            "cancellation and promotion mails expected"
+        );
+
+        let cancellation = &messages[0];
+        assert!(
+            cancellation.contains("text/calendar"),
+            "cancellation mail without calendar part: {cancellation}"
+        );
+        assert!(
+            cancellation.contains("stornierung-Cancel Calendar Event.ics"),
+            "cancellation mail without cancel file name: {cancellation}"
+        );
+        assert!(
+            cancellation.contains("METHOD:CANCEL") && cancellation.contains("STATUS:CANCELLED"),
+            "cancellation mail without retraction: {cancellation}"
+        );
+
+        let promotion = &messages[1];
+        assert!(
+            promotion.contains("text/calendar"),
+            "promotion mail without calendar part: {promotion}"
+        );
+        assert!(
+            promotion.contains("METHOD:PUBLISH"),
+            "promotion mail without published dates: {promotion}"
+        );
+        assert!(
+            promotion.contains("Cancel Calendar Event.ics") && !promotion.contains("stornierung-"),
+            "promotion mail without booking calendar file name: {promotion}"
+        );
+
+        Ok(())
+    }
+
+    #[sqlx::test]
+    async fn test_schedule_change_mail_carries_calendars(pool: PgPool) -> Result<()> {
+        let now = Utc::now();
+        let first_date = now + Duration::try_days(30).unwrap();
+        let second_date = now + Duration::try_days(37).unwrap();
+        let event = db::write_event(
+            &pool,
+            PartialEvent {
+                event_type: Some(EventType::Fitness),
+                lifecycle_status: Some(LifecycleStatus::Published),
+                name: Some("Yoga Kurs".to_string()),
+                sort_index: Some(0),
+                short_description: Some("Short".to_string()),
+                description: Some("Desc".to_string()),
+                image: Some("img.png".to_string()),
+                light: Some(true),
+                dates: Some(vec![first_date, second_date]),
+                duration_in_minutes: Some(60),
+                max_subscribers: Some(10),
+                max_waiting_list: Some(5),
+                price_member: Some(BigDecimal::from(20)),
+                price_non_member: Some(BigDecimal::from(25)),
+                location: Some("Location".to_string()),
+                booking_template: Some("Template".to_string()),
+                payment_account: Some("DE1234".to_string()),
+                external_operator: Some(false),
+                ..Default::default()
+            },
+        )
+        .await?
+        .0;
+        insert_booking(&pool, &event.id, "yoga@example.com", true).await?;
+
+        let (mock_sender, captured) = mock_email_gateway(vec![(
+            crate::models::EmailType::Fitness,
+            "fitness@example.com",
+        )]);
+
+        super::update(
+            &pool,
+            PartialEvent {
+                id: Some(event.id.clone()),
+                dates: Some(vec![first_date]),
+                ..Default::default()
+            },
+            &mock_sender,
+        )
+        .await?;
+
+        let messages = captured
+            .lock()
+            .unwrap()
+            .iter()
+            .flat_map(|(_, messages)| messages.iter())
+            .map(|message| String::from_utf8(message.formatted()).unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(messages.len(), 1, "expected one schedule change mail");
+        let mail = &messages[0];
+
+        assert!(
+            mail.contains("termine-Yoga Kurs.ics") && mail.contains("METHOD:PUBLISH"),
+            "no published dates file in: {mail}"
+        );
+        assert!(
+            mail.contains("entfallen-Yoga Kurs.ics")
+                && mail.contains("METHOD:CANCEL")
+                && mail.contains("STATUS:CANCELLED"),
+            "no removed dates file in: {mail}"
+        );
+
+        Ok(())
+    }
+
+    #[sqlx::test]
+    async fn test_send_booking_mail_attaches_calendar(pool: PgPool) -> Result<()> {
+        let event = create_test_event(&pool, LifecycleStatus::Published).await?;
+
+        let booking = EventBooking {
+            event_id: event.id,
+            first_name: "Max".to_string(),
+            last_name: "Mustermann".to_string(),
+            street: "Teststr 1".to_string(),
+            city: "Teststadt".to_string(),
+            email: "max@test.com".to_string(),
+            phone: None,
+            member: Some(true),
+            updates: Some(false),
+            comments: None,
+            custom_values: vec![],
+            token: None,
+            iban: None,
+        };
+
+        let (mock_sender, captured) = mock_email_gateway(vec![(
+            crate::models::EmailType::Fitness,
+            "test@example.com",
+        )]);
+
+        send_booking_mail(&booking, &event, true, "PAY123".to_string(), &mock_sender).await?;
+
+        let messages = captured
+            .lock()
+            .unwrap()
+            .iter()
+            .flat_map(|(_, messages)| messages.iter())
+            .map(|message| String::from_utf8(message.formatted()).unwrap())
+            .collect::<Vec<_>>();
+        assert!(!messages.is_empty(), "no booking mail was sent");
+        let mail = &messages[0];
+        assert!(
+            mail.contains("Content-Type: text/calendar"),
+            "no calendar part in: {mail}"
+        );
+        assert!(mail.contains("BEGIN:VCALENDAR"), "no calendar in: {mail}");
+        assert!(
+            mail.contains("UID:sve-") && mail.contains("@sv-eutingen.de"),
+            "no stable uid in: {mail}"
+        );
+
+        Ok(())
+    }
+
+    #[sqlx::test]
+    async fn test_send_booking_mail_waiting_list_without_calendar(pool: PgPool) -> Result<()> {
+        let event = create_test_event(&pool, LifecycleStatus::Published).await?;
+
+        let booking = EventBooking {
+            event_id: event.id,
+            first_name: "Max".to_string(),
+            last_name: "Mustermann".to_string(),
+            street: "Teststr 1".to_string(),
+            city: "Teststadt".to_string(),
+            email: "max@test.com".to_string(),
+            phone: None,
+            member: Some(true),
+            updates: Some(false),
+            comments: None,
+            custom_values: vec![],
+            token: None,
+            iban: None,
+        };
+
+        let (mock_sender, captured) = mock_email_gateway(vec![(
+            crate::models::EmailType::Fitness,
+            "test@example.com",
+        )]);
+
+        send_booking_mail(&booking, &event, false, "PAY123".to_string(), &mock_sender).await?;
+
+        let messages = captured
+            .lock()
+            .unwrap()
+            .iter()
+            .flat_map(|(_, messages)| messages.iter())
+            .map(|message| String::from_utf8(message.formatted()).unwrap())
+            .collect::<Vec<_>>();
+        assert!(!messages.is_empty(), "no waiting list mail was sent");
+        let mail = &messages[0];
+        assert!(
+            !mail.contains("text/calendar") && !mail.contains("BEGIN:VCALENDAR"),
+            "waiting list mail should carry no calendar: {mail}"
+        );
 
         Ok(())
     }

@@ -15,6 +15,16 @@ const UID_DOMAIN: &str = "sv-eutingen.de";
 /// event date, `METHOD:PUBLISH` (see ADR 0001). `None` when the event has no
 /// machine-readable dates.
 pub(crate) fn event_calendar(event: &Event, account: &EmailAccount) -> Option<EmailAttachment> {
+    publish_calendar(event, account, &format!("{}.ics", event.name))
+}
+
+/// Published dates under an explicit file name, e.g. for schedule-change
+/// mails where the mail distinguishes "entfallene" and "neue Termine".
+pub(crate) fn publish_calendar(
+    event: &Event,
+    account: &EmailAccount,
+    name: &str,
+) -> Option<EmailAttachment> {
     if event.dates.is_empty() {
         return None;
     }
@@ -23,10 +33,7 @@ pub(crate) fn event_calendar(event: &Event, account: &EmailAccount) -> Option<Em
         .iter()
         .map(|date| build_vevent(event, account, date, false))
         .collect();
-    Some(attachment(
-        &format!("{}.ics", event.name),
-        build_calendar(events, "PUBLISH"),
-    ))
+    Some(attachment(name, build_calendar(events, "PUBLISH")))
 }
 
 /// Calendar attachment retracting the given dates: same UIDs as the publish
@@ -36,6 +43,22 @@ pub(crate) fn cancelled_calendar(
     account: &EmailAccount,
     dates: &[DateTime<Utc>],
 ) -> Option<EmailAttachment> {
+    cancel_calendar(
+        event,
+        account,
+        dates,
+        &format!("stornierung-{}.ics", event.name),
+    )
+}
+
+/// Retraction file under an explicit file name, e.g. for schedule-change
+/// mails listing the removed dates.
+pub(crate) fn cancel_calendar(
+    event: &Event,
+    account: &EmailAccount,
+    dates: &[DateTime<Utc>],
+    name: &str,
+) -> Option<EmailAttachment> {
     if dates.is_empty() {
         return None;
     }
@@ -43,10 +66,7 @@ pub(crate) fn cancelled_calendar(
         .iter()
         .map(|date| build_vevent(event, account, date, true))
         .collect();
-    Some(attachment(
-        &format!("stornierung-{}.ics", event.name),
-        build_calendar(events, "CANCEL"),
-    ))
+    Some(attachment(name, build_calendar(events, "CANCEL")))
 }
 
 fn organizer_property(event: &Event, account: &EmailAccount) -> Property {
