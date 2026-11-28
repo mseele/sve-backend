@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO event_subscribers (first_name, last_name, street, city, email, member) VALUES ('Erika', 'Musterfrau', 'Str', 'Stadt', $1, true) RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "event_subscribers",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "fb4188490c03ec45b53456f7e3ac2ece40eb5aa4cec0dc625e9e0382e6d57170"
+}
