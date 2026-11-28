@@ -56,7 +56,7 @@ Run local server: `cargo run` (port 8080).
 
 ### Issue tracker
 
-Issues live in GitHub Issues (`mseele/sve-backend`). External PRs are not a triage surface. See `docs/agents/issue-tracker.md`.
+Issues live in GitHub Issues (`mseele/sve-backend`), managed via the `gh` CLI. External PRs are not a triage surface. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
