@@ -355,7 +355,7 @@ pub(crate) async fn update_payment(
         }
         // Payed means sepa exported for SEPA bookings: the stamp keeps the
         // booking out of future SEPA XML exports.
-        mark_sepa_exported(&mut *tx, &[booking_id]).await?;
+        mark_sepa_exported(&mut tx, &[booking_id]).await?;
     } else {
         match update_payment {
             true => {
