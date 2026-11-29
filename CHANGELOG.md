@@ -2,6 +2,30 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.20.1] - 2026-11-29
+
+### Documentation
+
+- Front-load gh cli in issue tracker pointer
+
+### Features
+
+- Mark sepa bookings as payed
+
+### Refactor
+
+- Collapse bool guard as clippy suggests
+
+### Styling
+
+- Apply rustfmt to notifications match arm
+
+### Ci
+
+- Add PR checks workflow
+- Scope clippy gate to the bin target
+- Add job timeouts to the PR gate
+
 ## [2.20.0] - 2026-11-28
 
 ### Documentation
