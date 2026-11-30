@@ -404,11 +404,19 @@ pub(crate) fn render_schedule_change_html<'a>(
     booking: &'a EventBooking,
     event: &'a Event,
     removed_dates: &[DateTime<Utc>],
+    ps: Option<&str>,
 ) -> Result<String> {
-    render_html(
+    let mut html = render_html(
         template_name,
         &ScheduleChangeTemplateData::new(booking, event, removed_dates),
-    )
+    )?;
+
+    if let Some(ps) = ps {
+        let ps = escape_html(ps).replace('\n', "<br>");
+        html = html.replace("</body>", &format!("<p>{ps}</p></body>"));
+    }
+
+    Ok(html)
 }
 
 pub(crate) fn render_participation_confirmation<'a>(
