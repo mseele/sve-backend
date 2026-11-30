@@ -493,6 +493,7 @@ mod tests {
             None,
             None,
             false,
+            true,
             vec![],
             PaymentMethod::SepaDirectDebit,
         );
@@ -620,6 +621,7 @@ mod tests {
             None,
             None,
             false,
+            true,
             vec![EventCustomField::new(
                 1,
                 "Anzahl".to_string(),

@@ -775,6 +775,7 @@ IBAN: DE16 6429 1010 0034 4696 05",
             None,
             None,
             false,
+            true,
             Vec::new(),
             PaymentMethod::BankTransfer,
         );
@@ -1166,6 +1167,7 @@ Platz als Wartelistennachrücker gebucht.{{/if}}";
             None,
             None,
             false,
+            true,
             Vec::new(),
             PaymentMethod::BankTransfer,
         );
@@ -1245,6 +1247,7 @@ Platz als Wartelistennachrücker gebucht.{{/if}}";
             None,
             None,
             false,
+            true,
             Vec::new(),
             PaymentMethod::BankTransfer,
         );
@@ -1313,6 +1316,7 @@ Platz als Wartelistennachrücker gebucht.{{/if}}";
             None,
             None,
             false,
+            true,
             Vec::new(),
             PaymentMethod::BankTransfer,
         );
@@ -1386,6 +1390,7 @@ Platz als Wartelistennachrücker gebucht.{{/if}}";
             None,
             None,
             false,
+            true,
             Vec::new(),
             PaymentMethod::BankTransfer,
         )
