@@ -104,6 +104,7 @@ pub(crate) struct Event {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) manager_recipients: Option<Vec<String>>,
     pub(crate) external_operator: bool,
+    pub(crate) reminder_enabled: bool,
     pub(crate) custom_fields: Vec<EventCustomField>,
     pub(crate) payment_method: PaymentMethod,
     pub(crate) subscribers: Option<Vec<EventSubscription>>,
@@ -137,6 +138,7 @@ impl Event {
         alt_booking_button_text: Option<String>,
         alt_email_address: Option<String>,
         external_operator: bool,
+        reminder_enabled: bool,
         custom_fields: Vec<EventCustomField>,
         payment_method: PaymentMethod,
     ) -> Self {
@@ -167,6 +169,7 @@ impl Event {
             alt_email_address,
             manager_recipients: None,
             external_operator,
+            reminder_enabled,
             custom_fields,
             payment_method,
             subscribers: None,
@@ -234,6 +237,7 @@ pub(crate) struct PartialEvent {
     pub(crate) alt_email_address: Option<String>,
     pub(crate) manager_recipients: Option<Vec<String>>,
     pub(crate) external_operator: Option<bool>,
+    pub(crate) reminder_enabled: Option<bool>,
     pub(crate) custom_fields: Option<Vec<EventCustomField>>,
     pub(crate) payment_method: Option<PaymentMethod>,
 }
@@ -1486,6 +1490,7 @@ mod tests {
             None,
             None,
             false,
+            true,
             custom_fields,
             PaymentMethod::BankTransfer,
         )
