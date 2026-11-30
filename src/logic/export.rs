@@ -887,6 +887,7 @@ mod tests {
             None,
             None,
             false,
+            true,
             vec![custom_field],
             PaymentMethod::BankTransfer,
         );

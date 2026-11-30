@@ -541,6 +541,19 @@ mod tests {
         Ok(())
     }
 
+    async fn reminder_sent_at(
+        pool: &PgPool,
+        event_id: &crate::models::EventId,
+    ) -> Result<Option<DateTime<Utc>>> {
+        let sent = sqlx::query_scalar!(
+            "SELECT reminder_sent FROM events WHERE id = $1",
+            event_id.get_ref()
+        )
+        .fetch_one(pool)
+        .await?;
+        Ok(sent)
+    }
+
     #[sqlx::test]
     async fn test_manager_event_reminders_send_operational_snapshot_and_are_idempotent(
         pool: PgPool,
@@ -1100,6 +1113,79 @@ mod tests {
         );
         assert!(formatted.contains("text/html"), "Should contain text/html");
         assert!(formatted.contains("Hallo Max"), "Should contain greeting");
+
+        Ok(())
+    }
+
+    #[sqlx::test]
+    async fn test_send_event_reminders_respect_reminder_enabled(pool: PgPool) -> Result<()> {
+        use crate::db;
+        use crate::models::EmailType;
+
+        let (mock_sender, captured) =
+            mock_email_gateway(vec![(EmailType::Fitness, "fitness@test.com")]);
+
+        let make_partial_event = |name: &str, reminder_enabled: bool| PartialEvent {
+            event_type: Some(EventType::Fitness),
+            lifecycle_status: Some(LifecycleStatus::Published),
+            name: Some(name.to_string()),
+            sort_index: Some(0),
+            short_description: Some("Short".to_string()),
+            description: Some("Desc".to_string()),
+            image: Some("img.png".to_string()),
+            light: Some(true),
+            dates: Some(vec![Utc::now() + Duration::try_days(3).unwrap()]),
+            duration_in_minutes: Some(60),
+            max_subscribers: Some(10),
+            max_waiting_list: Some(5),
+            price_member: Some(BigDecimal::from(20)),
+            price_non_member: Some(BigDecimal::from(25)),
+            location: Some("Test Location".to_string()),
+            booking_template: Some("Template".to_string()),
+            payment_account: Some("DE1234".to_string()),
+            external_operator: Some(false),
+            reminder_enabled: Some(reminder_enabled),
+            ..Default::default()
+        };
+        let (enabled_event, _) =
+            db::write_event(&pool, make_partial_event("Aktives Event", true)).await?;
+        let (disabled_event, _) =
+            db::write_event(&pool, make_partial_event("Deaktiviertes Event", false)).await?;
+
+        add_manager_reminder_booking(
+            &pool,
+            &enabled_event.id,
+            "enabled@test.com",
+            true,
+            true,
+            "reminder-enabled",
+        )
+        .await?;
+        add_manager_reminder_booking(
+            &pool,
+            &disabled_event.id,
+            "disabled@test.com",
+            true,
+            true,
+            "reminder-disabled",
+        )
+        .await?;
+
+        assert_eq!(send_event_reminders(&pool, &mock_sender).await?, 1);
+
+        let messages = captured
+            .lock()
+            .unwrap()
+            .iter()
+            .flat_map(|(_, messages)| messages.iter())
+            .map(|message| String::from_utf8(message.formatted()).unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(messages.len(), 1);
+        assert!(messages[0].contains("enabled@test.com"));
+        assert!(messages[0].contains("enabled@test.com"));
+
+        assert!(reminder_sent_at(&pool, &enabled_event.id).await?.is_some());
+        assert!(reminder_sent_at(&pool, &disabled_event.id).await?.is_none());
 
         Ok(())
     }

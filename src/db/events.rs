@@ -48,6 +48,7 @@ SELECT
     e.alt_booking_button_text,
     e.alt_email_address,
     e.external_operator,
+    e.reminder_enabled,
     e.payment_method AS payment_method,
     vev.subscribers,
     vev.waiting_list
@@ -184,6 +185,7 @@ SELECT
     e.alt_booking_button_text,
     e.alt_email_address,
     e.external_operator,
+    e.reminder_enabled,
     e.payment_method AS payment_method
 FROM
     events e
@@ -549,6 +551,11 @@ async fn update_event(
     );
     update_is_needed |= push_bind(
         &mut separated,
+        "REMINDER_ENABLED",
+        partial_event.reminder_enabled,
+    );
+    update_is_needed |= push_bind(
+        &mut separated,
         "PAYMENT_METHOD",
         partial_event.payment_method,
     );
@@ -727,6 +734,7 @@ async fn save_new_event(pool: &PgPool, partial_event: PartialEvent) -> Result<Ev
     let external_operator = partial_event
         .external_operator
         .ok_or_else(|| anyhow!("Attribute 'external_operator' is missing"))?;
+    let reminder_enabled = partial_event.reminder_enabled.unwrap_or(true);
     let payment_method = partial_event
         .payment_method
         .unwrap_or(PaymentMethod::BankTransfer);
@@ -745,9 +753,9 @@ async fn save_new_event(pool: &PgPool, partial_event: PartialEvent) -> Result<Ev
 
     let mut new_event: Event = query!(
         r#"
-INSERT INTO events (closed, event_type, lifecycle_status, name, sort_index, short_description, description, image, light, custom_date, duration_in_minutes, max_subscribers, max_waiting_list, price_member, price_non_member, cost_per_date, location, booking_template, payment_account, alt_booking_button_text, alt_email_address, external_operator, custom_field_1, custom_field_2, custom_field_3, custom_field_4, payment_method)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27)
-RETURNING id, created, closed, event_type AS "event_type: EventType", lifecycle_status AS "lifecycle_status: LifecycleStatus", name, sort_index, short_description, description, image, light, custom_date, duration_in_minutes, max_subscribers, max_waiting_list, price_member, price_non_member, cost_per_date, location, booking_template, payment_account, alt_booking_button_text, alt_email_address, external_operator, payment_method AS "payment_method: PaymentMethod""#,
+INSERT INTO events (closed, event_type, lifecycle_status, name, sort_index, short_description, description, image, light, custom_date, duration_in_minutes, max_subscribers, max_waiting_list, price_member, price_non_member, cost_per_date, location, booking_template, payment_account, alt_booking_button_text, alt_email_address, external_operator, reminder_enabled, custom_field_1, custom_field_2, custom_field_3, custom_field_4, payment_method)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28)
+RETURNING id, created, closed, event_type AS "event_type: EventType", lifecycle_status AS "lifecycle_status: LifecycleStatus", name, sort_index, short_description, description, image, light, custom_date, duration_in_minutes, max_subscribers, max_waiting_list, price_member, price_non_member, cost_per_date, location, booking_template, payment_account, alt_booking_button_text, alt_email_address, external_operator, reminder_enabled, payment_method AS "payment_method: PaymentMethod""#,
         closed,
         event_type as EventType,
         lifecycle_status as LifecycleStatus,
@@ -770,6 +778,7 @@ RETURNING id, created, closed, event_type AS "event_type: EventType", lifecycle_
         alt_booking_button_text,
         alt_email_address,
         external_operator,
+        reminder_enabled,
         custom_field_1,
         custom_field_2,
         custom_field_3,
@@ -803,6 +812,7 @@ RETURNING id, created, closed, event_type AS "event_type: EventType", lifecycle_
             row.alt_booking_button_text,
             row.alt_email_address,
             row.external_operator,
+            row.reminder_enabled,
             Vec::new(),
             row.payment_method,
         )
@@ -1039,6 +1049,7 @@ INNER JOIN (
 	e.id = ed.event_id
 WHERE
 	e.reminder_sent IS NULL
+	AND e.reminder_enabled
 	AND e.lifecycle_status IN('Review', 'Published', 'Running')
 	AND ed.date >= (CURRENT_DATE + INTERVAL '1' DAY)
 	AND ed.date <= (CURRENT_DATE + INTERVAL '6' DAY)
@@ -1208,6 +1219,7 @@ fn map_event(row: &PgRow) -> Result<Event> {
         row.try_get("alt_booking_button_text")?,
         row.try_get("alt_email_address")?,
         row.try_get("external_operator")?,
+        row.try_get("reminder_enabled")?,
         Vec::new(),
         row.try_get("payment_method")?,
     ))
