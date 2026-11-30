@@ -29,6 +29,11 @@ pub(crate) mod notifications;
 const MESSAGE_FAIL: &str =
     "Leider ist etwas schief gelaufen. Bitte versuche es später noch einmal.";
 
+/// Postscript hinting at the calendar file attached to booking-related
+/// mails, so participants notice it and know what it does. Composes into
+/// the mail's single `ps` slot after the newsletter PS when both apply.
+const CALENDAR_HINT_PS: &str = "PS: An diese E-Mail ist eine Kalenderdatei angehängt. Importiere sie in Deinen Kalender, um die Termine automatisch zu übernehmen.";
+
 pub(crate) async fn get_events(
     pool: &PgPool,
     beta: Option<bool>,
@@ -105,6 +110,28 @@ pub(crate) async fn prebooking(
     }
 }
 
+/// Schedule-change PS naming exactly the calendar files actually attached:
+/// `termine-…` only when dates were published, `entfallen-…` only when
+/// dates were retracted, mirroring the ICS builder's file names.
+fn schedule_change_calendar_ps(event_name: &str, published: bool, removed: bool) -> Option<String> {
+    match (published, removed) {
+        (false, false) => None,
+        (true, false) => Some(format!(
+            "\n\nPS: Die angehängte Kalenderdatei („termine-{event_name}.ics“) aktualisiert \
+             Deine Kalendereinträge: neue Termine werden hinzugefügt."
+        )),
+        (false, true) => Some(format!(
+            "\n\nPS: Die angehängte Kalenderdatei („entfallen-{event_name}.ics“) aktualisiert \
+             Deine Kalendereinträge: die entfallenen Termine werden entfernt."
+        )),
+        (true, true) => Some(format!(
+            "\n\nPS: Die angehängten Kalenderdateien („termine-{event_name}.ics“ und \
+             „entfallen-{event_name}.ics“) aktualisieren Deine Kalendereinträge: neue Termine \
+             werden hinzugefügt, entfallene entfernt."
+        )),
+    }
+}
+
 pub(crate) async fn update(
     pool: &PgPool,
     partial_event: PartialEvent,
@@ -139,31 +166,42 @@ pub(crate) async fn update(
         let mut messages = Vec::new();
 
         let mut calendar_attachments = Vec::new();
-        if let Some(published) = ics::publish_calendar(
+        let published_calendar = ics::publish_calendar(
             &event,
             &email_account,
             &format!("termine-{}.ics", event.name),
-        ) {
-            calendar_attachments.push(published);
-        }
-        if let Some(removed) = ics::cancel_calendar(
+        );
+        let removed_calendar = ics::cancel_calendar(
             &event,
             &email_account,
             &removed_dates,
             &format!("entfallen-{}.ics", event.name),
-        ) {
+        );
+        let calendar_ps = schedule_change_calendar_ps(
+            &event.name,
+            published_calendar.is_some(),
+            removed_calendar.is_some(),
+        );
+        if let Some(published) = published_calendar {
+            calendar_attachments.push(published);
+        }
+        if let Some(removed) = removed_calendar {
             calendar_attachments.push(removed);
         }
         let attachments = (!calendar_attachments.is_empty()).then_some(calendar_attachments);
 
         for (booking, _, _) in bookings {
-            let body =
+            let mut body =
                 template::render_schedule_change(template, &booking, &event, &removed_dates)?;
+            if let Some(ps) = calendar_ps.as_deref() {
+                body.push_str(ps);
+            }
             let html_body = template::render_schedule_change_html(
                 html_template_name,
                 &booking,
                 &event,
                 &removed_dates,
+                calendar_ps.as_deref(),
             )?;
 
             messages.push(
@@ -418,17 +456,21 @@ pub(crate) async fn cancel_booking(
     // create booking confirmation email for the new booking
     if let Some((new_booking, payment_id)) = waiting_list_booking {
         let subject = format!("{} Bestätigung Buchung", event.subject_prefix());
-        let (body, html_body) = template::render_booking_generic(
+        let promotion_attachments =
+            ics::event_calendar(&event, &email_account).map(|attachment| vec![attachment]);
+        let ps = with_calendar_hint(None, promotion_attachments.is_some());
+        let (mut body, html_body) = template::render_booking_generic(
             &event.booking_template,
             &new_booking,
             &event,
             Some(payment_id),
             None,
             Some(false),
-            None,
+            ps.as_deref(),
         )?;
-        let promotion_attachments =
-            ics::event_calendar(&event, &email_account).map(|attachment| vec![attachment]);
+        if let Some(ps) = ps.as_deref() {
+            body.push_str(ps);
+        }
 
         messages.push(
             Email::new(
@@ -721,6 +763,20 @@ async fn subscribe_to_updates(
     Ok(())
 }
 
+/// Appends the calendar-hint PS to a booking-style mail's `ps` slot,
+/// composing it after the existing newsletter PS when both apply. Returns
+/// the PS unchanged when no calendar file is attached.
+fn with_calendar_hint(ps: Option<String>, attached: bool) -> Option<String> {
+    if !attached {
+        return ps;
+    }
+    let hint = format!("\n\n{CALENDAR_HINT_PS}");
+    Some(match ps {
+        Some(existing) => format!("{existing}{hint}"),
+        None => hint,
+    })
+}
+
 async fn send_booking_mail(
     booking: &EventBooking,
     event: &Event,
@@ -752,7 +808,13 @@ async fn send_booking_mail(
         });
     }
 
-    let ps = booking.updates.unwrap_or(false).then(|| {
+    let attachments = if booked {
+        ics::event_calendar(event, &email_account).map(|attachment| vec![attachment])
+    } else {
+        None
+    };
+
+    let newsletter_ps = booking.updates.unwrap_or(false).then(|| {
         format!(
             "
 
@@ -765,6 +827,7 @@ PS: Ab sofort erhältst Du automatisch eine E-Mail, sobald neue {} online sind.
             super::news::UNSUBSCRIBE_MESSAGE
         )
     });
+    let ps = with_calendar_hint(newsletter_ps, attachments.is_some());
 
     let (mut body, html_body) = if booked {
         let (text, html) = template::render_booking_generic(
@@ -798,12 +861,6 @@ PS: Ab sofort erhältst Du automatisch eine E-Mail, sobald neue {} online sind.
     if let Some(ps) = ps {
         body.push_str(&ps);
     }
-
-    let attachments = if booked {
-        ics::event_calendar(event, &email_account).map(|attachment| vec![attachment])
-    } else {
-        None
-    };
 
     let mut email = Email::new(
         message_type,
@@ -1596,9 +1653,11 @@ async fn create_test_event(pool: &PgPool, status: LifecycleStatus) -> Result<Eve
 
 #[cfg(test)]
 mod events_integration_tests {
+    use std::sync::{Arc, Mutex};
+
     use anyhow::Result;
     use bigdecimal::BigDecimal;
-    use chrono::{Duration, Utc};
+    use chrono::{Duration, SubsecRound, Utc};
     use lettre::Message;
     use pretty_assertions::assert_eq;
     use sqlx::PgPool;
@@ -1955,6 +2014,71 @@ mod events_integration_tests {
     }
 
     #[sqlx::test]
+    async fn test_cancel_booking_promotion_mail_hints_at_calendar(pool: PgPool) -> Result<()> {
+        let now = Utc::now();
+        let event = db::write_event(
+            &pool,
+            PartialEvent {
+                event_type: Some(EventType::Fitness),
+                lifecycle_status: Some(LifecycleStatus::Published),
+                name: Some("Promotion Hint Event".to_string()),
+                sort_index: Some(0),
+                short_description: Some("Short".to_string()),
+                description: Some("Desc".to_string()),
+                image: Some("img.png".to_string()),
+                light: Some(true),
+                dates: Some(vec![now + Duration::try_days(30).unwrap()]),
+                duration_in_minutes: Some(60),
+                max_subscribers: Some(1),
+                max_waiting_list: Some(5),
+                price_member: Some(BigDecimal::from(20)),
+                price_non_member: Some(BigDecimal::from(25)),
+                location: Some("Location".to_string()),
+                booking_template: Some("Template".to_string()),
+                payment_account: Some("DE1234".to_string()),
+                external_operator: Some(false),
+                ..Default::default()
+            },
+        )
+        .await?
+        .0;
+
+        let enrolled_booking_id =
+            insert_booking(&pool, &event.id, "enrolled@example.com", true).await?;
+        insert_booking(&pool, &event.id, "waiting@example.com", false).await?;
+
+        let (mock_sender, captured) = mock_email_gateway(vec![(
+            crate::models::EmailType::Fitness,
+            "fitness@example.com",
+        )]);
+
+        cancel_booking(&pool, enrolled_booking_id, &mock_sender).await?;
+
+        let messages = capture_messages(&captured);
+        assert_eq!(
+            messages.len(),
+            2,
+            "cancellation and promotion mails expected"
+        );
+
+        let cancellation = decode_quoted_printable(&messages[0]);
+        assert!(
+            !cancellation.contains("Kalenderdatei"),
+            "cancellation mail must stay unchanged: {cancellation}"
+        );
+        let promotion = decode_quoted_printable(&messages[1]);
+        assert_eq!(
+            promotion
+                .matches("PS: An diese E-Mail ist eine Kalenderdatei angehängt")
+                .count(),
+            2,
+            "hint must appear in the promotion text and html parts: {promotion}"
+        );
+
+        Ok(())
+    }
+
+    #[sqlx::test]
     async fn test_schedule_change_mail_carries_calendars(pool: PgPool) -> Result<()> {
         let now = Utc::now();
         let first_date = now + Duration::try_days(30).unwrap();
@@ -2022,6 +2146,220 @@ mod events_integration_tests {
                 && mail.contains("METHOD:CANCEL")
                 && mail.contains("STATUS:CANCELLED"),
             "no removed dates file in: {mail}"
+        );
+
+        Ok(())
+    }
+
+    #[sqlx::test]
+    async fn test_schedule_change_mail_hints_at_both_calendars(pool: PgPool) -> Result<()> {
+        let now = Utc::now();
+        let kept_date = now + Duration::try_days(30).unwrap();
+        let removed_date = now + Duration::try_days(37).unwrap();
+        let event = db::write_event(
+            &pool,
+            PartialEvent {
+                event_type: Some(EventType::Fitness),
+                lifecycle_status: Some(LifecycleStatus::Published),
+                name: Some("Yoga Kurs".to_string()),
+                sort_index: Some(0),
+                short_description: Some("Short".to_string()),
+                description: Some("Desc".to_string()),
+                image: Some("img.png".to_string()),
+                light: Some(true),
+                dates: Some(vec![kept_date, removed_date]),
+                duration_in_minutes: Some(60),
+                max_subscribers: Some(10),
+                max_waiting_list: Some(5),
+                price_member: Some(BigDecimal::from(20)),
+                price_non_member: Some(BigDecimal::from(25)),
+                location: Some("Location".to_string()),
+                booking_template: Some("Template".to_string()),
+                payment_account: Some("DE1234".to_string()),
+                external_operator: Some(false),
+                ..Default::default()
+            },
+        )
+        .await?
+        .0;
+        insert_booking(&pool, &event.id, "yoga@example.com", true).await?;
+
+        let (mock_sender, captured) = mock_email_gateway(vec![(
+            crate::models::EmailType::Fitness,
+            "fitness@example.com",
+        )]);
+
+        super::update(
+            &pool,
+            PartialEvent {
+                id: Some(event.id),
+                dates: Some(vec![kept_date]),
+                ..Default::default()
+            },
+            &mock_sender,
+        )
+        .await?;
+
+        let messages = capture_messages(&captured);
+        assert_eq!(messages.len(), 1, "expected one schedule change mail");
+        let decoded = decode_quoted_printable(&messages[0]);
+        assert_eq!(
+            decoded
+                .matches(
+                    "PS: Die angehängten Kalenderdateien („termine-Yoga Kurs.ics“ und \
+                     „entfallen-Yoga Kurs.ics“) aktualisieren Deine Kalendereinträge: neue Termine \
+                     werden hinzugefügt, entfallene entfernt."
+                )
+                .count(),
+            2,
+            "adaptive hint must appear in the text and html parts: {decoded}"
+        );
+
+        Ok(())
+    }
+
+    #[sqlx::test]
+    async fn test_schedule_change_mail_hints_only_at_published_calendar(
+        pool: PgPool,
+    ) -> Result<()> {
+        // truncate to microseconds so the dates survive the timestamptz
+        // round trip unchanged and nothing is spuriously counted as removed
+        let now = Utc::now().trunc_subsecs(6);
+        let first_date = now + Duration::try_days(30).unwrap();
+        let second_date = now + Duration::try_days(37).unwrap();
+        let added_date = now + Duration::try_days(44).unwrap();
+        let event = db::write_event(
+            &pool,
+            PartialEvent {
+                event_type: Some(EventType::Fitness),
+                lifecycle_status: Some(LifecycleStatus::Published),
+                name: Some("Yoga Kurs".to_string()),
+                sort_index: Some(0),
+                short_description: Some("Short".to_string()),
+                description: Some("Desc".to_string()),
+                image: Some("img.png".to_string()),
+                light: Some(true),
+                dates: Some(vec![first_date, second_date]),
+                duration_in_minutes: Some(60),
+                max_subscribers: Some(10),
+                max_waiting_list: Some(5),
+                price_member: Some(BigDecimal::from(20)),
+                price_non_member: Some(BigDecimal::from(25)),
+                location: Some("Location".to_string()),
+                booking_template: Some("Template".to_string()),
+                payment_account: Some("DE1234".to_string()),
+                external_operator: Some(false),
+                ..Default::default()
+            },
+        )
+        .await?
+        .0;
+        insert_booking(&pool, &event.id, "yoga@example.com", true).await?;
+
+        let (mock_sender, captured) = mock_email_gateway(vec![(
+            crate::models::EmailType::Fitness,
+            "fitness@example.com",
+        )]);
+
+        super::update(
+            &pool,
+            PartialEvent {
+                id: Some(event.id),
+                dates: Some(vec![first_date, second_date, added_date]),
+                ..Default::default()
+            },
+            &mock_sender,
+        )
+        .await?;
+
+        let messages = capture_messages(&captured);
+        assert_eq!(messages.len(), 1, "expected one schedule change mail");
+        let decoded = decode_quoted_printable(&messages[0]);
+        assert_eq!(
+            decoded
+                .matches(
+                    "PS: Die angehängte Kalenderdatei („termine-Yoga Kurs.ics“) aktualisiert \
+                     Deine Kalendereinträge: neue Termine werden hinzugefügt."
+                )
+                .count(),
+            2,
+            "new-dates hint must appear in the text and html parts: {decoded}"
+        );
+        assert!(
+            !decoded.contains("entfallen-Yoga Kurs.ics"),
+            "no retraction file attached: {decoded}"
+        );
+
+        Ok(())
+    }
+
+    #[sqlx::test]
+    async fn test_schedule_change_mail_hints_only_at_cancelled_calendar(
+        pool: PgPool,
+    ) -> Result<()> {
+        let now = Utc::now();
+        let first_date = now + Duration::try_days(30).unwrap();
+        let second_date = now + Duration::try_days(37).unwrap();
+        let event = db::write_event(
+            &pool,
+            PartialEvent {
+                event_type: Some(EventType::Fitness),
+                lifecycle_status: Some(LifecycleStatus::Published),
+                name: Some("Yoga Kurs".to_string()),
+                sort_index: Some(0),
+                short_description: Some("Short".to_string()),
+                description: Some("Desc".to_string()),
+                image: Some("img.png".to_string()),
+                light: Some(true),
+                dates: Some(vec![first_date, second_date]),
+                duration_in_minutes: Some(60),
+                max_subscribers: Some(10),
+                max_waiting_list: Some(5),
+                price_member: Some(BigDecimal::from(20)),
+                price_non_member: Some(BigDecimal::from(25)),
+                location: Some("Location".to_string()),
+                booking_template: Some("Template".to_string()),
+                payment_account: Some("DE1234".to_string()),
+                external_operator: Some(false),
+                ..Default::default()
+            },
+        )
+        .await?
+        .0;
+        insert_booking(&pool, &event.id, "yoga@example.com", true).await?;
+
+        let (mock_sender, captured) = mock_email_gateway(vec![(
+            crate::models::EmailType::Fitness,
+            "fitness@example.com",
+        )]);
+
+        super::update(
+            &pool,
+            PartialEvent {
+                id: Some(event.id),
+                dates: Some(vec![]),
+                ..Default::default()
+            },
+            &mock_sender,
+        )
+        .await?;
+
+        let messages = capture_messages(&captured);
+        assert_eq!(messages.len(), 1, "expected one schedule change mail");
+        let decoded = decode_quoted_printable(&messages[0]);
+        assert_eq!(
+            decoded
+                .matches(
+                    "PS: Die angehängte Kalenderdatei („entfallen-Yoga Kurs.ics“) aktualisiert \
+                     Deine Kalendereinträge: die entfallenen Termine werden entfernt."
+                )
+                .count(),
+            2,
+            "removed-dates hint must appear in the text and html parts: {decoded}"
+        );
+        assert!(
+            !decoded.contains("termine-Yoga Kurs.ics"),
+            "no published dates file attached: {decoded}"
         );
 
         Ok(())
@@ -2117,6 +2455,191 @@ mod events_integration_tests {
             "waiting list mail should carry no calendar: {mail}"
         );
 
+        Ok(())
+    }
+
+    /// Messages captured by the mock gateway, per sending account.
+    type CapturedMessages = Arc<Mutex<Vec<(crate::models::EmailAccount, Vec<Message>)>>>;
+
+    /// Joins the messages captured by the mock gateway as formatted mime
+    /// strings.
+    fn capture_messages(captured: &CapturedMessages) -> Vec<String> {
+        captured
+            .lock()
+            .unwrap()
+            .iter()
+            .flat_map(|(_, messages)| messages.iter())
+            .map(|message| String::from_utf8(message.formatted()).unwrap())
+            .collect()
+    }
+
+    /// Decodes quoted-printable escapes and soft line breaks so German body
+    /// text can be asserted regardless of the transfer encoding lettre chose
+    /// for a part.
+    fn decode_quoted_printable(mail: &str) -> String {
+        let unwrapped = mail.replace("=\r\n", "");
+        let bytes = unwrapped.as_bytes();
+        let mut decoded = Vec::with_capacity(bytes.len());
+        let mut index = 0;
+        while index < bytes.len() {
+            if bytes[index] == b'='
+                && bytes.len() > index + 2
+                && bytes[index + 1].is_ascii_hexdigit()
+                && bytes[index + 2].is_ascii_hexdigit()
+            {
+                let hex = std::str::from_utf8(&bytes[index + 1..index + 3]).unwrap();
+                decoded.push(u8::from_str_radix(hex, 16).unwrap());
+                index += 3;
+            } else {
+                decoded.push(bytes[index]);
+                index += 1;
+            }
+        }
+        String::from_utf8_lossy(&decoded).into_owned()
+    }
+
+    #[sqlx::test]
+    async fn test_send_booking_mail_hints_at_attached_calendar(pool: PgPool) -> Result<()> {
+        let event = create_test_event(&pool, LifecycleStatus::Published).await?;
+        let booking = make_booking(event.id);
+        let (mock_sender, captured) = mock_email_gateway(vec![(
+            crate::models::EmailType::Fitness,
+            "test@example.com",
+        )]);
+
+        send_booking_mail(&booking, &event, true, "PAY123".to_string(), &mock_sender).await?;
+
+        let messages = capture_messages(&captured);
+        assert_eq!(messages.len(), 1, "no booking mail was sent");
+        let decoded = decode_quoted_printable(&messages[0]);
+        assert_eq!(
+            decoded
+                .matches("PS: An diese E-Mail ist eine Kalenderdatei angehängt")
+                .count(),
+            2,
+            "hint must appear in the text and html parts: {decoded}"
+        );
+        Ok(())
+    }
+
+    #[sqlx::test]
+    async fn test_send_booking_mail_without_calendar_hides_hint(pool: PgPool) -> Result<()> {
+        let event = db::write_event(
+            &pool,
+            PartialEvent {
+                event_type: Some(EventType::Fitness),
+                lifecycle_status: Some(LifecycleStatus::Published),
+                name: Some("Custom Date Event".to_string()),
+                sort_index: Some(0),
+                short_description: Some("Short".to_string()),
+                description: Some("Desc".to_string()),
+                image: Some("img.png".to_string()),
+                light: Some(true),
+                custom_date: Some("Nach Vereinbarung".to_string()),
+                duration_in_minutes: Some(60),
+                max_subscribers: Some(10),
+                max_waiting_list: Some(5),
+                price_member: Some(BigDecimal::from(20)),
+                price_non_member: Some(BigDecimal::from(25)),
+                location: Some("Location".to_string()),
+                booking_template: Some("Template".to_string()),
+                payment_account: Some("DE1234".to_string()),
+                external_operator: Some(false),
+                ..Default::default()
+            },
+        )
+        .await?
+        .0;
+
+        let booking = make_booking(event.id);
+        let (mock_sender, captured) = mock_email_gateway(vec![(
+            crate::models::EmailType::Fitness,
+            "test@example.com",
+        )]);
+
+        send_booking_mail(&booking, &event, true, "PAY123".to_string(), &mock_sender).await?;
+
+        let messages = capture_messages(&captured);
+        assert_eq!(messages.len(), 1, "no booking mail was sent");
+        let mail = &messages[0];
+        assert!(
+            !mail.contains("text/calendar"),
+            "custom-date-only events carry no calendar: {mail}"
+        );
+        let decoded = decode_quoted_printable(mail);
+        assert!(
+            !decoded.contains("Kalenderdatei"),
+            "no calendar hint without attachment: {decoded}"
+        );
+        Ok(())
+    }
+
+    #[sqlx::test]
+    async fn test_send_booking_mail_composes_hint_after_newsletter_ps(pool: PgPool) -> Result<()> {
+        let event = create_test_event(&pool, LifecycleStatus::Published).await?;
+        let mut booking = make_booking(event.id);
+        booking.updates = Some(true);
+        let (mock_sender, captured) = mock_email_gateway(vec![(
+            crate::models::EmailType::Fitness,
+            "test@example.com",
+        )]);
+
+        send_booking_mail(&booking, &event, true, "PAY123".to_string(), &mock_sender).await?;
+
+        let messages = capture_messages(&captured);
+        assert_eq!(messages.len(), 1, "no booking mail was sent");
+        let decoded = decode_quoted_printable(&messages[0]);
+        let newsletter_ps = "PS: Ab sofort erhältst Du automatisch eine E-Mail";
+        let calendar_hint = "PS: An diese E-Mail ist eine Kalenderdatei angehängt";
+        assert_eq!(
+            decoded.matches(newsletter_ps).count(),
+            2,
+            "newsletter ps missing from the alternative parts: {decoded}"
+        );
+        assert_eq!(
+            decoded.matches(calendar_hint).count(),
+            2,
+            "calendar hint missing from the alternative parts: {decoded}"
+        );
+        let newsletter_index = decoded
+            .find(newsletter_ps)
+            .expect("newsletter ps asserted above");
+        let hint_index = decoded
+            .find(calendar_hint)
+            .expect("calendar hint asserted above");
+        assert!(
+            newsletter_index < hint_index,
+            "hint must follow the newsletter ps: {decoded}"
+        );
+        Ok(())
+    }
+
+    #[sqlx::test]
+    async fn test_send_booking_mail_waiting_list_hints_nothing(pool: PgPool) -> Result<()> {
+        let event = create_test_event(&pool, LifecycleStatus::Published).await?;
+        let mut booking = make_booking(event.id);
+        booking.updates = Some(true);
+        let (mock_sender, captured) = mock_email_gateway(vec![(
+            crate::models::EmailType::Fitness,
+            "test@example.com",
+        )]);
+
+        send_booking_mail(&booking, &event, false, "PAY123".to_string(), &mock_sender).await?;
+
+        let messages = capture_messages(&captured);
+        assert_eq!(messages.len(), 1, "no waiting list mail was sent");
+        let decoded = decode_quoted_printable(&messages[0]);
+        assert_eq!(
+            decoded
+                .matches("PS: Ab sofort erhältst Du automatisch eine E-Mail")
+                .count(),
+            2,
+            "newsletter ps missing from the alternative parts: {decoded}"
+        );
+        assert!(
+            !decoded.contains("Kalenderdatei"),
+            "waiting list mail must not hint at a calendar: {decoded}"
+        );
         Ok(())
     }
 
