@@ -73,10 +73,15 @@ pub(crate) async fn booking(
     booking: EventBooking,
     email_gateway: &impl email::EmailGateway,
 ) -> BookingResponse {
+    let event_id = booking.event_id;
     match book_event(pool, booking, email_gateway).await {
         Ok(response) => response,
         Err(e) => {
             if let Some(validation_err) = e.downcast_ref::<ValidationError>() {
+                warn!(
+                    "Event booking for event {} rejected: {}",
+                    event_id, validation_err.message
+                );
                 BookingResponse::failure(&validation_err.message)
             } else {
                 error!("Booking failed: {:?}", e);
