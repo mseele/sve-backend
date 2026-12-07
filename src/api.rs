@@ -26,7 +26,7 @@ use lambda_http::request::RequestContext;
 use serde::de;
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
-use tracing::{debug, error};
+use tracing::{debug, error, warn};
 use urlencoding::encode;
 
 use crate::calendar::{CalendarApi, GoogleCalendarApi};
@@ -109,7 +109,10 @@ impl From<anyhow::Error> for ResponseError {
 impl IntoResponse for ResponseError {
     fn into_response(self) -> Response {
         if self.response.is_some() {
-            debug!("{:?}", self.err);
+            // user-facing validation/conflict rejections are business events,
+            // not noise: they are the only signal when a contract with the
+            // frontend drifts, so log them above the default filter level
+            warn!("{:?}", self.err);
         } else {
             error!("{:?}", self);
         }
