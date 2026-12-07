@@ -7,6 +7,7 @@ mod db;
 mod email;
 mod error;
 mod logic;
+mod logging;
 mod models;
 #[cfg(test)]
 mod test_utils;
@@ -45,7 +46,6 @@ use tower_http::{
 };
 use tower_service::Service;
 use tracing::Level;
-use tracing_subscriber::EnvFilter;
 
 use crate::logic::secrets::{ConsolidatedAwsSecretProvider, SecretProvider};
 
@@ -53,12 +53,7 @@ use crate::logic::secrets::{ConsolidatedAwsSecretProvider, SecretProvider};
 async fn main() -> Result<(), Error> {
     dotenvy::dotenv().ok();
 
-    tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::from_default_env())
-        .without_time(/* cloudwatch does that */)
-        .json()
-        .flatten_event(true)
-        .init();
+    logging::init();
 
     rustls::crypto::aws_lc_rs::default_provider()
         .install_default()
