@@ -712,15 +712,15 @@ async fn pre_book_event(
         }
         BookingResult::DuplicateBooking => {
             warn!(
-                "Prebooking link data has been detected and invalidated for booking {:?}",
-                booking
+                event_id = *event_id,
+                subscriber_id, "Prebooking link was reused; link invalidated"
             );
             BookingResponse::failure("Der Buchungslink wurde schon benutzt und ist daher ungültig.")
         }
         BookingResult::NotBookable => {
             warn!(
-                "Prebooking is not possible because the event is in a unbookable state for booking {:?}",
-                booking
+                event_id = *event_id,
+                subscriber_id, "Prebooking refused because the event is not bookable"
             );
             BookingResponse::failure("Das Event kann aktuell leider nicht gebucht werden.")
         }
@@ -743,7 +743,11 @@ async fn process_booking(
 ) -> Result<BookingResponse> {
     subscribe_to_updates(pool, booking, &event, email_gateway).await?;
     send_booking_mail(booking, &event, booked, payment_id, email_gateway).await?;
-    info!("Booking of Event {} was successfull", booking.event_id);
+    info!(
+        event_id = *booking.event_id,
+        waiting_list = !booked,
+        "Booking accepted"
+    );
     let message = if booked {
         "Die Buchung war erfolgreich. Du bekommst in den nächsten Minuten eine Bestätigung per E-Mail."
     } else {
