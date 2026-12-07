@@ -109,9 +109,6 @@ impl From<anyhow::Error> for ResponseError {
 impl IntoResponse for ResponseError {
     fn into_response(self) -> Response {
         if self.response.is_some() {
-            // user-facing validation/conflict rejections are business events,
-            // not noise: they are the only signal when a contract with the
-            // frontend drifts, so log them above the default filter level
             warn!("{:?}", self.err);
         } else {
             error!("{:?}", self);
