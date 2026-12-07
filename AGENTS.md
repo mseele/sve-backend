@@ -45,6 +45,11 @@ Load from `.env` in development:
 
 Run local server: `cargo run` (port 8080).
 
+`cargo test` needs a live Postgres: `#[sqlx::test]` spins up ephemeral
+`_sqlx_test_*` databases on `DATABASE_URL` (CI uses a postgres:16 service).
+Locally: `brew services start postgresql@14`, then
+`SQLX_OFFLINE=true DATABASE_URL=postgres://<user>@localhost:5432/postgres cargo test`.
+
 ## Git
 
 - Always use conventional commits: `type(scope): summary`, type one of `feat fix chore refactor perf test docs style build ci`. Summary: imperative, ≤ 72 chars, no period.
