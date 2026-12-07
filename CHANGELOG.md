@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.20.2] - 2026-12-07
+
+### Bug Fixes
+
+- Drop redundant reborrow flagged by clippy (#112)
+- Order custom field reads by slot position
+- Log rejected event bookings
+
+### Features
+
+- Hint at calendar attachments in booking mails
+
 ## [2.20.1] - 2026-11-29
 
 ### Documentation
