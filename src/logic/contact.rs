@@ -61,6 +61,18 @@ impl HcaptchaVerifier {
     }
 }
 
+/// Classify a failure from the hcaptcha client: `Error::Codes` means the
+/// siteverify call itself answered "not verified" — a client fault that
+/// maps to 400. Everything else (transport, decoding) is ours and maps
+/// to 500. Without the split, every bot posting a bogus token
+/// manufactures an internal error and pages the 5xx alarm.
+fn captcha_client_error(e: hcaptcha::Error) -> CaptchaError {
+    match &e {
+        hcaptcha::Error::Codes(_) => CaptchaError::Invalid(anyhow!("Captcha invalid: {e:?}")),
+        _ => CaptchaError::Internal(anyhow!("Captcha verification failed: {e:?}")),
+    }
+}
+
 #[async_trait]
 impl CaptchaVerifier for HcaptchaVerifier {
     async fn verify(&self, token: &str, ip: Option<IpAddr>) -> Result<(), CaptchaError> {
@@ -77,7 +89,7 @@ impl CaptchaVerifier for HcaptchaVerifier {
         let response = hcaptcha::Client::new()
             .verify(request)
             .await
-            .map_err(|e| CaptchaError::Internal(anyhow!("Captcha verification failed: {e:?}")))?;
+            .map_err(captcha_client_error)?;
         if response.success() {
             Ok(())
         } else {
@@ -86,6 +98,30 @@ impl CaptchaVerifier for HcaptchaVerifier {
                 response.error_codes()
             )))
         }
+    }
+}
+
+#[cfg(test)]
+mod captcha_client_error_tests {
+    use super::*;
+
+    use std::collections::HashSet;
+    use std::io;
+
+    #[test]
+    fn failed_verification_is_a_client_fault() {
+        let error = captcha_client_error(hcaptcha::Error::Codes(HashSet::from([
+            hcaptcha::Code::InvalidResponse,
+        ])));
+
+        assert!(matches!(error, CaptchaError::Invalid(_)));
+    }
+
+    #[test]
+    fn transport_or_decoding_failure_is_internal() {
+        let error = captcha_client_error(hcaptcha::Error::Io(io::Error::other("network down")));
+
+        assert!(matches!(error, CaptchaError::Internal(_)));
     }
 }
 
