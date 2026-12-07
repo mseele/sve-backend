@@ -27,6 +27,9 @@ cargo sqlx prepare -- --all-targets
 - `i32` for DB IDs, `BigDecimal` for money, `DateTime<Utc>` for timestamps.
 - Compile-time checked SQLx queries; `QueryBuilder` for dynamic queries.
 - Inline `#[cfg(test)]` modules; use `pretty_assertions`.
+- Log through `tracing`; never log credentials, tokens, IBANs or whole
+  request/subscriber structs. Third-party verbose targets are guarded in
+  `src/logging.rs`, not via `RUST_LOG`.
 
 ## Structure
 
