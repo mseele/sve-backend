@@ -9,24 +9,24 @@ use crate::models::{EventId, EventType};
 
 pub(crate) async fn check_email_connectivity(email_gateway: &RealEmailGateway) {
     match email_gateway.test_connection().await {
-        Ok(_) => info!("Email connectivity checks finished successfully"),
-        Err(e) => error!("Email connectivity checks failed: {}", e),
+        Ok(_) => info!("Email connectivity check passed"),
+        Err(e) => error!(error = %e, "Email connectivity check failed"),
     }
 }
 
 pub(crate) async fn renew_calendar_watch(api: &dyn CalendarApi) {
     match calendar::renew_watch(api).await {
-        Ok(_) => info!("Calendar watch has been renewed"),
-        Err(e) => error!("Error renewing calendar watch: {}", e),
+        Ok(_) => info!("Calendar watch renewed"),
+        Err(e) => error!(error = %e, "Renewing the calendar watch failed"),
     }
 }
 
 /// send a reminder email for all events starting next week
 pub(crate) async fn send_event_reminders(pool: &PgPool, email_gateway: &impl EmailGateway) {
     match events::notifications::send_event_reminders(pool, email_gateway).await {
-        Ok(count) if count > 0 => info!("{} event reminders has been send successfully.", count),
+        Ok(count) if count > 0 => info!(count, "Event reminders sent"),
         Ok(_) => (),
-        Err(e) => error!("Error while sending event reminders: {}", e),
+        Err(e) => error!(error = %e, "Sending event reminders failed"),
     }
 }
 
@@ -37,12 +37,12 @@ pub(crate) async fn send_manager_event_reminders(
 ) -> Result<()> {
     match events::notifications::send_manager_event_reminders(pool, 7, email_gateway).await {
         Ok(count) if count > 0 => {
-            info!("{count} manager event reminders have been sent successfully.");
+            info!(count, "Manager event reminders sent");
             Ok(())
         }
         Ok(_) => Ok(()),
         Err(e) => {
-            error!("Error while sending manager event reminders: {}", e);
+            error!(error = %e, "Sending manager event reminders failed");
             Err(e)
         }
     }
@@ -51,9 +51,9 @@ pub(crate) async fn send_manager_event_reminders(
 /// Complete all finished events.
 pub(crate) async fn close_finished_events(pool: &PgPool, email_gateway: &impl EmailGateway) {
     match events::close_finished_running_events(pool, email_gateway).await {
-        Ok(count) if count > 0 => info!("{count} events has been closed."),
+        Ok(count) if count > 0 => info!(count, "Finished events closed"),
         Ok(_) => (),
-        Err(e) => error!("Error while closing finished events: {}", e),
+        Err(e) => error!(error = %e, "Closing finished events failed"),
     }
 }
 
@@ -65,12 +65,12 @@ pub(crate) async fn send_payment_reminders(
 ) -> Result<()> {
     match events::notifications::send_payment_reminders(pool, event_type, email_gateway).await {
         Ok(count) if count > 0 => {
-            info!("{} payment reminders has been send successfully.", count);
+            info!(count, "Payment reminders sent");
             Ok(())
         }
         Ok(_) => Ok(()),
         Err(e) => {
-            error!("Error while sending payment reminders: {}", e);
+            error!(error = %e, "Sending payment reminders failed");
             Err(e)
         }
     }
@@ -86,15 +86,12 @@ pub(crate) async fn send_participation_confirmation(
         .await
     {
         Ok(count) if count > 0 => {
-            info!(
-                "{} participation confirmations has been send successfully.",
-                count
-            );
+            info!(count, "Participation confirmations sent");
             Ok(())
         }
         Ok(_) => Ok(()),
         Err(e) => {
-            error!("Error while sending participation confirmations: {}", e);
+            error!(error = %e, "Sending participation confirmations failed");
             Err(e)
         }
     }

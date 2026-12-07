@@ -134,7 +134,7 @@ pub(crate) async fn message(
         .send_messages(&email_account, vec![message])
         .await?;
 
-    info!("Info message has been send successfully");
+    info!("Contact message forwarded to the info inbox");
 
     let confirmation_body = template::render_contact_confirmation(
         include_str!("../../templates/contact_confirmation.txt"),
@@ -157,7 +157,7 @@ pub(crate) async fn message(
         .send_messages(&email_account, vec![confirmation])
         .await?;
 
-    info!("Confirmation email has been sent successfully");
+    info!("Contact confirmation sent to the sender");
 
     Ok(())
 }

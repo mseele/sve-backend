@@ -6,8 +6,8 @@ mod calendar;
 mod db;
 mod email;
 mod error;
-mod logic;
 mod logging;
+mod logic;
 mod models;
 #[cfg(test)]
 mod test_utils;
@@ -42,10 +42,10 @@ use lambda_http::Error;
 use tower::{Layer, ServiceBuilder};
 use tower_http::{
     cors::{Any, CorsLayer},
-    trace::{DefaultOnRequest, DefaultOnResponse, TraceLayer},
+    trace::{DefaultOnRequest, DefaultOnResponse, MakeSpan, TraceLayer},
 };
 use tower_service::Service;
-use tracing::Level;
+use tracing::{Level, Span};
 
 use crate::logic::secrets::{ConsolidatedAwsSecretProvider, SecretProvider};
 
@@ -65,6 +65,7 @@ async fn main() -> Result<(), Error> {
     let app = api::router(pool, secrets).await?.layer(
         ServiceBuilder::new().layer(
             TraceLayer::new_for_http()
+                .make_span_with(RequestSpan)
                 .on_request(DefaultOnRequest::new().level(Level::INFO))
                 .on_response(DefaultOnResponse::new().level(Level::INFO)),
         ),
@@ -92,6 +93,33 @@ async fn main() -> Result<(), Error> {
 
         Ok(lambda_http::run(app).await?)
     }
+}
+
+/// Request span for the HTTP trace layer.
+///
+/// Replaces the default span so only the path is logged: query strings add
+/// noise, and the path is where the prebooking capability hash travels.
+#[derive(Clone, Copy, Debug)]
+struct RequestSpan;
+
+impl<B> MakeSpan<B> for RequestSpan {
+    fn make_span(&mut self, request: &axum::http::Request<B>) -> Span {
+        tracing::info_span!(
+            "request",
+            method = %request.method(),
+            uri = %loggable_path(request.uri().path()),
+        )
+    }
+}
+
+/// Path without query string, with the prebooking hash masked.
+fn loggable_path(path: &str) -> String {
+    let Some((prefix, rest)) = path.split_once("/prebooking/") else {
+        return path.to_string();
+    };
+
+    let suffix = rest.find('/').map_or("", |index| &rest[index..]);
+    format!("{prefix}/prebooking/{{hash}}{suffix}")
 }
 
 #[derive(Clone, Copy)]
@@ -153,5 +181,28 @@ where
         };
 
         Box::pin(fut)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::loggable_path;
+
+    #[test]
+    fn keeps_plain_paths() {
+        assert_eq!(loggable_path("/api/events/counter"), "/api/events/counter");
+        assert_eq!(loggable_path("/"), "/");
+    }
+
+    #[test]
+    fn masks_the_prebooking_capability_hash() {
+        assert_eq!(
+            loggable_path("/api/events/prebooking/kbgpotgeav"),
+            "/api/events/prebooking/{hash}"
+        );
+        assert_eq!(
+            loggable_path("/api/events/prebooking/kbgpotgeav/iban"),
+            "/api/events/prebooking/{hash}/iban"
+        );
     }
 }
