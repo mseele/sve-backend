@@ -279,7 +279,11 @@ WHERE
         r#")
 	AND ecf.id IS NOT NULL
 ORDER BY
-    e.id"#,
+    e.id,
+    array_position(ARRAY[e.custom_field_1,
+    e.custom_field_2,
+    e.custom_field_3,
+    e.custom_field_4], ecf.id)"#,
     );
 
     let mut result = HashMap::new();
@@ -919,7 +923,12 @@ LEFT JOIN event_custom_fields ecf ON
 	e.custom_field_4])
 WHERE
 	e.id = $1
-    AND ecf.id IS NOT NULL"#,
+    AND ecf.id IS NOT NULL
+ORDER BY
+	array_position(ARRAY[e.custom_field_1,
+	e.custom_field_2,
+	e.custom_field_3,
+	e.custom_field_4], ecf.id)"#,
         event_id.get_ref()
     )
     .map(|row| {
@@ -1560,6 +1569,103 @@ mod db_integration_tests {
         assert!(
             err.contains("At most one price-relevant custom field is allowed per event"),
             "unexpected error: {err}"
+        );
+
+        Ok(())
+    }
+
+    #[sqlx::test]
+    async fn test_event_reads_return_custom_fields_in_slot_order(pool: PgPool) -> Result<()> {
+        // Insert the fields so their id order is the reverse of the slot order
+        // they get assigned to. Without an explicit ORDER BY the read queries
+        // return whatever order the heap scan yields (insertion order here),
+        // which silently breaks the positional custom_values contract used by
+        // bookings and baked into the website at build time.
+        let text_field = query!(
+            r#"INSERT INTO event_custom_fields (name, type, price_relevant)
+               VALUES ('Mannschaftsnamen', 'Text', false)
+               RETURNING id"#
+        )
+        .fetch_one(&pool)
+        .await?;
+
+        let number_field = query!(
+            r#"INSERT INTO event_custom_fields (name, type, price_relevant)
+               VALUES ('Anzahl Mannschaften', 'Number', true)
+               RETURNING id"#
+        )
+        .fetch_one(&pool)
+        .await?;
+
+        // Slots: custom_field_1 = number field, custom_field_2 = text field.
+        let partial = PartialEvent {
+            event_type: Some(EventType::Events),
+            lifecycle_status: Some(LifecycleStatus::Draft),
+            name: Some("Slot Order Event".to_string()),
+            sort_index: Some(0),
+            short_description: Some("Short".to_string()),
+            description: Some("Full".to_string()),
+            image: Some("test.png".to_string()),
+            light: Some(false),
+            duration_in_minutes: Some(60),
+            max_subscribers: Some(10),
+            max_waiting_list: Some(5),
+            price_member: Some("10.00".parse().unwrap()),
+            price_non_member: Some("15.00".parse().unwrap()),
+            location: Some("Gym".to_string()),
+            booking_template: Some("Template".to_string()),
+            payment_account: Some("Account".to_string()),
+            external_operator: Some(false),
+            dates: Some(vec![Utc::now()]),
+            custom_fields: Some(vec![
+                EventCustomField::new(
+                    number_field.id,
+                    "Anzahl Mannschaften".to_string(),
+                    EventCustomFieldType::Number,
+                    Some(1),
+                    Some(3),
+                    true,
+                ),
+                EventCustomField::new(
+                    text_field.id,
+                    "Mannschaftsnamen".to_string(),
+                    EventCustomFieldType::Text,
+                    None,
+                    None,
+                    false,
+                ),
+            ]),
+            ..Default::default()
+        };
+
+        let (written, _) = write_event(&pool, partial).await?;
+
+        // get_event is the read path used by bookings.
+        let fetched = get_event(&pool, &written.id, false)
+            .await?
+            .expect("event should exist");
+        let names: Vec<&str> = fetched
+            .custom_fields
+            .iter()
+            .map(|field| field.name.as_str())
+            .collect();
+        assert_eq!(
+            names,
+            vec!["Anzahl Mannschaften", "Mannschaftsnamen"],
+            "get_event must return custom fields in slot order"
+        );
+
+        // The event returned by write_event reads the fields back through
+        // the single-event query.
+        let written_names: Vec<&str> = written
+            .custom_fields
+            .iter()
+            .map(|field| field.name.as_str())
+            .collect();
+        assert_eq!(
+            written_names,
+            vec!["Anzahl Mannschaften", "Mannschaftsnamen"],
+            "write_event must return custom fields in slot order"
         );
 
         Ok(())

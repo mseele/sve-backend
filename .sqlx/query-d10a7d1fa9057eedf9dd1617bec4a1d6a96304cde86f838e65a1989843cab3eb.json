@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\nSELECT\n\tecf.id,\n\tecf.name,\n\tecf.type AS \"cf_type: EventCustomFieldType\",\n\tecf.min_value,\n\tecf.max_value,\n\tecf.price_relevant\nFROM\n\tevents e\nLEFT JOIN event_custom_fields ecf ON\n\tecf.id = any(array[e.custom_field_1,\n\te.custom_field_2,\n\te.custom_field_3,\n\te.custom_field_4])\nWHERE\n\te.id = $1\n    AND ecf.id IS NOT NULL",
+  "query": "\nSELECT\n\tecf.id,\n\tecf.name,\n\tecf.type AS \"cf_type: EventCustomFieldType\",\n\tecf.min_value,\n\tecf.max_value,\n\tecf.price_relevant\nFROM\n\tevents e\nLEFT JOIN event_custom_fields ecf ON\n\tecf.id = any(array[e.custom_field_1,\n\te.custom_field_2,\n\te.custom_field_3,\n\te.custom_field_4])\nWHERE\n\te.id = $1\n    AND ecf.id IS NOT NULL\nORDER BY\n\tarray_position(ARRAY[e.custom_field_1,\n\te.custom_field_2,\n\te.custom_field_3,\n\te.custom_field_4], ecf.id)",
   "describe": {
     "columns": [
       {
@@ -94,5 +94,5 @@
       false
     ]
   },
-  "hash": "f6521c1219ed6d4e806a1a2aa57307909716400397d0d1a9b12b4f45c1513e3b"
+  "hash": "d10a7d1fa9057eedf9dd1617bec4a1d6a96304cde86f838e65a1989843cab3eb"
 }
