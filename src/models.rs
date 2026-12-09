@@ -224,7 +224,7 @@ impl Event {
     }
 }
 
-#[derive(Serialize, Deserialize, Default, Debug)]
+#[derive(Serialize, Deserialize, Default, Debug, ToSchema)]
 pub(crate) struct PartialEvent {
     pub(crate) id: Option<EventId>,
     pub(crate) closed: Option<DateTime<Utc>>,
@@ -243,8 +243,11 @@ pub(crate) struct PartialEvent {
     pub(crate) duration_in_minutes: Option<i16>,
     pub(crate) max_subscribers: Option<i16>,
     pub(crate) max_waiting_list: Option<i16>,
+    #[schema(value_type = Option<String>)]
     pub(crate) price_member: Option<BigDecimal>,
+    #[schema(value_type = Option<String>)]
     pub(crate) price_non_member: Option<BigDecimal>,
+    #[schema(value_type = Option<String>)]
     pub(crate) cost_per_date: Option<BigDecimal>,
     pub(crate) location: Option<String>,
     pub(crate) booking_template: Option<String>,
@@ -682,7 +685,7 @@ impl EventSubscription {
     }
 }
 
-#[derive(Deserialize, Debug)]
+#[derive(Deserialize, Debug, ToSchema)]
 pub(crate) struct EventEmail {
     pub(crate) event_id: EventId,
     pub(crate) bookings: bool,
@@ -811,12 +814,13 @@ impl Appointment {
     }
 }
 
-#[derive(Deserialize, Clone)]
+#[derive(Deserialize, Clone, ToSchema)]
 pub(crate) struct EmailAccount {
     #[serde(rename = "type")]
     pub(crate) email_type: EmailType,
     pub(crate) address: String,
     #[serde(with = "Base64Standard")]
+    #[schema(value_type = String)]
     pub(crate) password: Vec<u8>,
 }
 
@@ -831,7 +835,7 @@ impl EmailAccount {
     }
 }
 
-#[derive(Deserialize, PartialEq, Eq, Hash, Debug, Clone)]
+#[derive(Deserialize, PartialEq, Eq, Hash, Debug, Clone, ToSchema)]
 pub(crate) enum EmailType {
     Fitness,
     Events,
@@ -853,7 +857,7 @@ pub(crate) struct ContactMessage {
     pub(crate) token: Option<String>,
 }
 
-#[derive(Deserialize, Debug)]
+#[derive(Deserialize, Debug, ToSchema)]
 pub(crate) struct Email {
     #[serde(rename = "type")]
     pub(crate) message_type: MessageType,
@@ -948,7 +952,7 @@ impl Email {
     }
 }
 
-#[derive(Deserialize, Debug, Clone)]
+#[derive(Deserialize, Debug, Clone, ToSchema)]
 pub(crate) struct EmailAttachment {
     pub(crate) name: String,
     pub(crate) mime_type: String,
@@ -1014,11 +1018,12 @@ impl std::fmt::Display for SepaExportError {
 
 impl std::error::Error for SepaExportError {}
 
-#[derive(Serialize, Debug, PartialEq, Clone)]
+#[derive(Serialize, Debug, PartialEq, Clone, ToSchema)]
 pub(crate) struct VerifyPaymentBookingRecord {
     pub(crate) booking_id: i32,
     pub(crate) event_name: String,
     pub(crate) full_name: String,
+    #[schema(value_type = String)]
     pub(crate) price: BigDecimal,
     pub(crate) payment_id: String,
     pub(crate) canceled: Option<DateTime<Utc>>,
@@ -1051,7 +1056,7 @@ impl VerifyPaymentBookingRecord {
     }
 }
 
-#[derive(Debug, Serialize, PartialEq)]
+#[derive(Debug, Serialize, PartialEq, ToSchema)]
 pub(crate) struct VerifyPaymentResult {
     title: String,
     values: Vec<String>,
@@ -1063,7 +1068,7 @@ impl VerifyPaymentResult {
     }
 }
 
-#[derive(Serialize, Debug)]
+#[derive(Serialize, Debug, ToSchema)]
 pub(crate) struct UnpaidEventBooking {
     pub(crate) event_id: EventId,
     pub(crate) event_name: String,
@@ -1072,6 +1077,7 @@ pub(crate) struct UnpaidEventBooking {
     pub(crate) first_name: String,
     pub(crate) last_name: String,
     pub(crate) email: String,
+    #[schema(value_type = String)]
     pub(crate) price: BigDecimal,
     pub(crate) payment_id: String,
     pub(crate) due_in_days: Option<i64>,
