@@ -814,13 +814,12 @@ impl Appointment {
     }
 }
 
-#[derive(Deserialize, Clone, ToSchema)]
+#[derive(Deserialize, Clone)]
 pub(crate) struct EmailAccount {
     #[serde(rename = "type")]
     pub(crate) email_type: EmailType,
     pub(crate) address: String,
     #[serde(with = "Base64Standard")]
-    #[schema(value_type = String)]
     pub(crate) password: Vec<u8>,
 }
 
@@ -835,7 +834,7 @@ impl EmailAccount {
     }
 }
 
-#[derive(Deserialize, PartialEq, Eq, Hash, Debug, Clone, ToSchema)]
+#[derive(Deserialize, PartialEq, Eq, Hash, Debug, Clone)]
 pub(crate) enum EmailType {
     Fitness,
     Events,
@@ -1018,12 +1017,11 @@ impl std::fmt::Display for SepaExportError {
 
 impl std::error::Error for SepaExportError {}
 
-#[derive(Serialize, Debug, PartialEq, Clone, ToSchema)]
+#[derive(Serialize, Debug, PartialEq, Clone)]
 pub(crate) struct VerifyPaymentBookingRecord {
     pub(crate) booking_id: i32,
     pub(crate) event_name: String,
     pub(crate) full_name: String,
-    #[schema(value_type = String)]
     pub(crate) price: BigDecimal,
     pub(crate) payment_id: String,
     pub(crate) canceled: Option<DateTime<Utc>>,

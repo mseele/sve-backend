@@ -37,38 +37,27 @@
         "parameters": [
           {
             "name": "beta",
-            "in": "path",
-            "required": true,
+            "in": "query",
+            "required": false,
             "schema": {
-              "type": [
-                "boolean",
-                "null"
-              ]
+              "type": "boolean"
             }
           },
           {
             "name": "status",
-            "in": "path",
-            "required": true,
+            "in": "query",
+            "description": "Comma-separated lifecycle statuses",
+            "required": false,
             "schema": {
-              "type": [
-                "array",
-                "null"
-              ],
-              "items": {
-                "$ref": "#/components/schemas/LifecycleStatus"
-              }
+              "type": "string"
             }
           },
           {
             "name": "subscribers",
-            "in": "path",
-            "required": true,
+            "in": "query",
+            "required": false,
             "schema": {
-              "type": [
-                "boolean",
-                "null"
-              ]
+              "type": "boolean"
             }
           }
         ],
@@ -193,13 +182,10 @@
           },
           {
             "name": "update_payment",
-            "in": "path",
-            "required": true,
+            "in": "query",
+            "required": false,
             "schema": {
-              "type": [
-                "boolean",
-                "null"
-              ]
+              "type": "boolean"
             }
           }
         ],
@@ -386,7 +372,7 @@
         "parameters": [
           {
             "name": "topic",
-            "in": "path",
+            "in": "query",
             "required": true,
             "schema": {
               "type": "string"
@@ -517,38 +503,27 @@
         "parameters": [
           {
             "name": "beta",
-            "in": "path",
-            "required": true,
+            "in": "query",
+            "required": false,
             "schema": {
-              "type": [
-                "boolean",
-                "null"
-              ]
+              "type": "boolean"
             }
           },
           {
             "name": "status",
-            "in": "path",
-            "required": true,
+            "in": "query",
+            "description": "Comma-separated lifecycle statuses",
+            "required": false,
             "schema": {
-              "type": [
-                "array",
-                "null"
-              ],
-              "items": {
-                "$ref": "#/components/schemas/LifecycleStatus"
-              }
+              "type": "string"
             }
           },
           {
             "name": "subscribers",
-            "in": "path",
-            "required": true,
+            "in": "query",
+            "required": false,
             "schema": {
-              "type": [
-                "boolean",
-                "null"
-              ]
+              "type": "boolean"
             }
           }
         ],
@@ -611,7 +586,7 @@
         "parameters": [
           {
             "name": "beta",
-            "in": "path",
+            "in": "query",
             "required": true,
             "schema": {
               "type": "boolean"
