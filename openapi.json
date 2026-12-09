@@ -5,6 +5,411 @@
     "version": "1.0.0"
   },
   "paths": {
+    "/api/admin/contact/emails": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "emails",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailsBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Emails sent"
+          }
+        }
+      }
+    },
+    "/api/admin/events": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "admin_events",
+        "parameters": [
+          {
+            "name": "beta",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "items": {
+                "$ref": "#/components/schemas/LifecycleStatus"
+              }
+            }
+          },
+          {
+            "name": "subscribers",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "All events",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Event"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/events/booking/export/{event_id}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "export_event_bookings",
+        "parameters": [
+          {
+            "name": "event_id",
+            "in": "path",
+            "description": "Hashid event id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Bookings export",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/BinaryResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/events/booking/participants_list/{event_id}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "export_event_participants_list",
+        "parameters": [
+          {
+            "name": "event_id",
+            "in": "path",
+            "description": "Hashid event id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Participants list export",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/BinaryResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/events/booking/{id}": {
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "cancel_event_booking",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Booking id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Booking cancelled"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "update_event_booking",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Booking id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "update_payment",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Booking updated"
+          },
+          "400": {
+            "description": "Cannot update payment for SEPA bookings"
+          }
+        }
+      }
+    },
+    "/api/admin/events/payments/unpaid/{event_type}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "unpaid_bookings",
+        "parameters": [
+          {
+            "name": "event_type",
+            "in": "path",
+            "description": "Event type",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/EventType"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Unpaid bookings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/UnpaidEventBooking"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/events/payments/verify": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "verify_payments",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyPaymentInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Payment verification result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/VerifyPaymentResult"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/events/update": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "update",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartialEvent"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated event",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Event"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/events/{id}": {
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "delete_event",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Hashid event id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Event deleted"
+          }
+        }
+      }
+    },
+    "/api/admin/events/{id}/sepa_xml": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "export_sepa_xml",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Hashid event id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SEPA XML export",
+            "content": {
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/BinaryResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Event does not support SEPA direct debit"
+          },
+          "409": {
+            "description": "No bookings available for SEPA export"
+          },
+          "422": {
+            "description": "BIC lookup failed"
+          },
+          "500": {
+            "description": "SEPA configuration incomplete"
+          }
+        }
+      }
+    },
+    "/api/admin/news/subscribers": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "subscribers",
+        "parameters": [
+          {
+            "name": "topic",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Subscriber email addresses",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/auth/session": {
       "post": {
         "tags": [
@@ -471,6 +876,11 @@
           }
         }
       },
+      "BinaryResponse": {
+        "type": "string",
+        "format": "binary",
+        "description": "Binary file response used by the export endpoints."
+      },
       "BookingResponse": {
         "type": "object",
         "required": [
@@ -532,6 +942,93 @@
           },
           "type": {
             "$ref": "#/components/schemas/MessageType"
+          }
+        }
+      },
+      "Email": {
+        "type": "object",
+        "required": [
+          "type",
+          "to",
+          "subject",
+          "content"
+        ],
+        "properties": {
+          "attachments": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/EmailAttachment"
+            }
+          },
+          "bcc": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "content": {
+            "type": "string"
+          },
+          "html_content": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "subject": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "type": {
+            "$ref": "#/components/schemas/MessageType"
+          }
+        }
+      },
+      "EmailAttachment": {
+        "type": "object",
+        "required": [
+          "name",
+          "mime_type",
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "string"
+          },
+          "mime_type": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "EmailsBody": {
+        "type": "object",
+        "properties": {
+          "emails": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/Email"
+            }
+          },
+          "event": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EventEmail"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -847,6 +1344,52 @@
           "Number"
         ]
       },
+      "EventEmail": {
+        "type": "object",
+        "required": [
+          "event_id",
+          "bookings",
+          "waiting_list",
+          "subject",
+          "body"
+        ],
+        "properties": {
+          "attachments": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/EmailAttachment"
+            }
+          },
+          "body": {
+            "type": "string"
+          },
+          "bookings": {
+            "type": "boolean"
+          },
+          "event_id": {
+            "$ref": "#/components/schemas/EventId"
+          },
+          "prebooking_event_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EventId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subject": {
+            "type": "string"
+          },
+          "waiting_list": {
+            "type": "boolean"
+          }
+        }
+      },
       "EventId": {
         "type": "string"
       },
@@ -1119,6 +1662,210 @@
           "Fitness"
         ]
       },
+      "PartialEvent": {
+        "type": "object",
+        "properties": {
+          "alt_booking_button_text": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "alt_email_address": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "booking_template": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "closed": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "cost_per_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "custom_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "custom_fields": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/EventCustomField"
+            }
+          },
+          "dates": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "duration_in_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "external_operator": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EventId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "image": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "light": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "location": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "manager_recipients": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "max_subscribers": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "max_waiting_list": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "payment_account": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "payment_method": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PaymentMethod"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "price_member": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "price_non_member": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reminder_enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "short_description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sort_index": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "status": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LifecycleStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EventType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "PaymentMethod": {
         "type": "string",
         "enum": [
@@ -1145,6 +1892,101 @@
         "properties": {
           "token": {
             "type": "string"
+          }
+        }
+      },
+      "UnpaidEventBooking": {
+        "type": "object",
+        "required": [
+          "event_id",
+          "event_name",
+          "booking_id",
+          "booking_date",
+          "first_name",
+          "last_name",
+          "email",
+          "price",
+          "payment_id"
+        ],
+        "properties": {
+          "booking_date": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "booking_id": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "due_in_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "email": {
+            "type": "string"
+          },
+          "event_id": {
+            "$ref": "#/components/schemas/EventId"
+          },
+          "event_name": {
+            "type": "string"
+          },
+          "first_name": {
+            "type": "string"
+          },
+          "last_name": {
+            "type": "string"
+          },
+          "payment_id": {
+            "type": "string"
+          },
+          "payment_reminder_sent": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "price": {
+            "type": "string"
+          }
+        }
+      },
+      "VerifyPaymentInput": {
+        "type": "object",
+        "required": [
+          "csv"
+        ],
+        "properties": {
+          "csv": {
+            "type": "string"
+          },
+          "start_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          }
+        }
+      },
+      "VerifyPaymentResult": {
+        "type": "object",
+        "required": [
+          "title",
+          "values"
+        ],
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       }
