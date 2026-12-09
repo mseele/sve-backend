@@ -2,6 +2,27 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.21.0] - 2026-12-09
+
+### Bug Fixes
+
+- Log validation and conflict rejections at warn
+- Keep mail credentials out of cloudwatch
+- Keep booking pii and link hashes out of logs
+- Answer 400 for invalid captcha tokens
+
+### Documentation
+
+- Point at local postgres for tests
+
+### Features
+
+- Make the participant reminder opt-out per event
+
+### Refactor
+
+- Drop comment explaining the log level
+
 ## [2.20.2] - 2026-12-07
 
 ### Bug Fixes
