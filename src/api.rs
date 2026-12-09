@@ -176,21 +176,25 @@ pub(crate) async fn router(pg_pool: PgPool, secrets: Arc<dyn SecretProvider>) ->
         captcha_verifier,
     };
 
-    Ok(with_app_state(routes(), state))
+    Ok(with_app_state(composed_routes(), state))
 }
 
 /// Attaches [`AppState`] to the composed routes.
 ///
-/// `AppState` is also exposed as a request extension so `from_fn` middleware
-/// can read it at request time without capturing it during composition.
-fn with_app_state(routes: Router<AppState>, state: AppState) -> Router {
-    routes.layer(Extension(state.clone())).with_state(state)
+/// This is the only supported way to attach state: it also installs the
+/// `Extension<AppState>` layer that `from_fn` middleware reads at request
+/// time. Calling [`Router::with_state`] directly skips that layer, so both
+/// middlewares fail to extract the state and answer `500 Internal Server
+/// Error`.
+fn with_app_state(router: Router<AppState>, state: AppState) -> Router {
+    router.layer(Extension(state.clone())).with_state(state)
 }
 
 /// Declares every API route and middleware layer without attaching state.
 ///
-/// Callers attach [`AppState`] with [`Router::with_state`].
-fn routes() -> Router<AppState> {
+/// The returned router is incomplete: attach [`AppState`] with
+/// [`with_app_state`] before serving it.
+fn composed_routes() -> Router<AppState> {
     Router::new().nest(
         "/api",
         Router::new()
@@ -1206,55 +1210,40 @@ mod tests {
         }
     }
 
+    async fn status(app: &Router, path: &str) -> StatusCode {
+        app.clone()
+            .oneshot(Request::get(path).body(Body::empty()).unwrap())
+            .await
+            .unwrap()
+            .status()
+    }
+
     #[tokio::test]
     async fn composed_router_has_expected_routes_without_live_state() {
-        let app = with_app_state(routes(), placeholder_state());
+        let app = with_app_state(composed_routes(), placeholder_state());
 
         // API-key middleware resolves state at request time.
-        let response = app
-            .clone()
-            .oneshot(
-                Request::get("/api/tasks/check_email_connectivity")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            status(&app, "/api/tasks/check_email_connectivity").await,
+            StatusCode::UNAUTHORIZED
+        );
 
         // Admin routes are behind the auth middleware.
-        let response = app
-            .clone()
-            .oneshot(
-                Request::get("/api/admin/news/subscribers")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            status(&app, "/api/admin/news/subscribers").await,
+            StatusCode::UNAUTHORIZED
+        );
 
         // A known public route is registered even for an unsupported method.
-        let response = app
-            .clone()
-            .oneshot(
-                Request::get("/api/contact/message")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
+        assert_eq!(
+            status(&app, "/api/contact/message").await,
+            StatusCode::METHOD_NOT_ALLOWED
+        );
 
         // Unknown paths still do not match.
-        let response = app
-            .oneshot(
-                Request::get("/api/does-not-exist")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        assert_eq!(
+            status(&app, "/api/does-not-exist").await,
+            StatusCode::NOT_FOUND
+        );
     }
 }
