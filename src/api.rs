@@ -1479,6 +1479,9 @@ mod tests {
     async fn composed_router_has_expected_routes_without_live_state() {
         let app = with_app_state(composed_routes(), placeholder_state());
 
+        // The spec is served without state.
+        assert_eq!(status(&app, "/api/openapi.json").await, StatusCode::OK);
+
         // API-key middleware resolves state at request time.
         assert_eq!(
             status(&app, "/api/tasks/check_email_connectivity").await,
