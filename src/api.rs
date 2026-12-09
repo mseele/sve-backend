@@ -28,6 +28,9 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use tracing::{debug, error, warn};
 use urlencoding::encode;
+use utoipa::{IntoParams, ToSchema};
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
 
 use crate::calendar::{CalendarApi, GoogleCalendarApi};
 use crate::email::RealEmailGateway;
@@ -37,8 +40,9 @@ use crate::logic::jwks::{JwksFetcher, RealJwksFetcher};
 use crate::logic::secrets::{SecretKey, SecretProvider};
 use crate::logic::{calendar, contact, events, export, membership, news, tasks};
 use crate::models::{
-    ContactMessage, Email, EventBooking, EventEmail, EventId, EventType, LifecycleStatus,
-    MembershipApplication, NewsSubscription, NewsTopic, PartialEvent,
+    Appointment, BookingResponse, ContactMessage, Email, Event, EventBooking, EventCounter,
+    EventCustomField, EventEmail, EventId, EventType, LifecycleStatus, MembershipApplication,
+    NewsSubscription, NewsTopic, PartialEvent,
 };
 
 pub(crate) struct ResponseError {
@@ -190,108 +194,148 @@ fn with_app_state(router: Router<AppState>, state: AppState) -> Router {
     router.layer(Extension(state.clone())).with_state(state)
 }
 
+fn api_info() -> utoipa::openapi::Info {
+    // Contract version, independent of the crate version: the artifact only
+    // changes when the published API changes.
+    utoipa::openapi::Info::new("SVE Backend API", "1.0.0")
+}
+
+/// Declares the public routes covered by the OpenAPI spec without attaching
+/// state. Handlers are registered through [`routes!`] so the spec and the
+/// served routes cannot drift apart.
+fn public_routes() -> OpenApiRouter<AppState> {
+    let mut router = OpenApiRouter::new().nest(
+        "/api",
+        OpenApiRouter::new()
+            .nest(
+                "/events",
+                OpenApiRouter::new()
+                    .routes(routes!(events))
+                    .routes(routes!(custom_fields))
+                    .routes(routes!(counter))
+                    .routes(routes!(booking))
+                    .routes(routes!(prebooking))
+                    .routes(routes!(prebooking_iban)),
+            )
+            .nest(
+                "/news",
+                OpenApiRouter::new()
+                    .routes(routes!(subscribe))
+                    .routes(routes!(unsubscribe)),
+            )
+            .nest("/contact", OpenApiRouter::new().routes(routes!(message)))
+            .nest(
+                "/calendar",
+                OpenApiRouter::new()
+                    .routes(routes!(appointments))
+                    .routes(routes!(notifications)),
+            )
+            .nest(
+                "/membership",
+                OpenApiRouter::new().routes(routes!(membership_application)),
+            )
+            .nest(
+                "/auth",
+                OpenApiRouter::new().routes(routes!(exchange_session)),
+            ),
+    );
+    router.get_openapi_mut().info = api_info();
+    router
+}
+
+/// Builds the public OpenAPI document without any state or I/O.
+#[cfg(test)]
+fn public_openapi() -> utoipa::openapi::OpenApi {
+    public_routes().into_openapi()
+}
+
+/// Routes intentionally excluded from the spec: internal cron tasks and the
+/// admin API.
+fn non_spec_routes() -> Router<AppState> {
+    Router::new()
+        .nest("/api/tasks", task_routes())
+        .nest("/api/admin", admin_routes())
+}
+
+fn task_routes() -> Router<AppState> {
+    Router::new()
+        .route("/check_email_connectivity", get(check_email_connectivity))
+        .route("/renew_calendar_watch", get(renew_calendar_watch))
+        .route("/send_event_reminders", get(send_event_reminders))
+        .route(
+            "/send_manager_event_reminders",
+            get(send_manager_event_reminders),
+        )
+        .route("/close_finished_events", get(close_finished_events))
+        .layer(axum::middleware::from_fn(api_key_middleware_fn))
+}
+
+fn admin_routes() -> Router<AppState> {
+    Router::new()
+        .nest(
+            "/events",
+            Router::new()
+                .route("/", get(admin_events))
+                .route("/update", post(update))
+                .route("/{id}", delete(delete_event))
+                .route("/{id}/sepa_xml", post(export_sepa_xml))
+                .nest(
+                    "/booking",
+                    Router::new()
+                        .route(
+                            "/{id}",
+                            patch(update_event_booking).delete(cancel_event_booking),
+                        )
+                        .route("/export/{event_id}", get(export_event_bookings))
+                        .route(
+                            "/participants_list/{event_id}",
+                            get(export_event_participants_list),
+                        ),
+                )
+                .nest(
+                    "/payments",
+                    Router::new()
+                        .route("/verify", post(verify_payments))
+                        .route("/unpaid/{event_type}", get(unpaid_bookings)),
+                ),
+        )
+        .nest("/contact", Router::new().route("/emails", post(emails)))
+        .nest(
+            "/news",
+            Router::new().route("/subscribers", get(subscribers)),
+        )
+        .nest(
+            "/tasks",
+            Router::new()
+                .route(
+                    "/send_payment_reminders/{event_type}",
+                    get(send_payment_reminders),
+                )
+                .route(
+                    "/send_participation_confirmation/{event_id}",
+                    get(send_participation_confirmation),
+                ),
+        )
+        .layer(axum::middleware::from_fn(auth_middleware_fn))
+}
+
 /// Declares every API route and middleware layer without attaching state.
 ///
 /// The returned router is incomplete: attach [`AppState`] with
 /// [`with_app_state`] before serving it.
 fn composed_routes() -> Router<AppState> {
-    Router::new().nest(
-        "/api",
-        Router::new()
-            .nest(
-                "/events",
-                Router::new()
-                    .route("/", get(events))
-                    .route("/custom_fields", get(custom_fields))
-                    .route("/counter", get(counter))
-                    .route("/booking", post(booking))
-                    .route("/prebooking/{hash}", get(prebooking))
-                    .route("/prebooking/{hash}/iban", post(prebooking_iban)),
-            )
-            .nest(
-                "/news",
-                Router::new()
-                    .route("/subscribe", post(subscribe))
-                    .route("/unsubscribe", post(unsubscribe)),
-            )
-            .nest("/contact", Router::new().route("/message", post(message)))
-            .nest(
-                "/calendar",
-                Router::new()
-                    .route("/appointments", get(appointments))
-                    .route("/notifications", post(notifications)),
-            )
-            .nest(
-                "/membership",
-                Router::new().route("/application", post(membership_application)),
-            )
-            .nest(
-                "/auth",
-                Router::new().route("/session", post(exchange_session)),
-            )
-            .nest(
-                "/tasks",
-                Router::new()
-                    .route("/check_email_connectivity", get(check_email_connectivity))
-                    .route("/renew_calendar_watch", get(renew_calendar_watch))
-                    .route("/send_event_reminders", get(send_event_reminders))
-                    .route(
-                        "/send_manager_event_reminders",
-                        get(send_manager_event_reminders),
-                    )
-                    .route("/close_finished_events", get(close_finished_events))
-                    .layer(axum::middleware::from_fn(api_key_middleware_fn)),
-            )
-            .nest(
-                "/admin",
-                Router::new()
-                    .nest(
-                        "/events",
-                        Router::new()
-                            .route("/", get(admin_events))
-                            .route("/update", post(update))
-                            .route("/{id}", delete(delete_event))
-                            .route("/{id}/sepa_xml", post(export_sepa_xml))
-                            .nest(
-                                "/booking",
-                                Router::new()
-                                    .route(
-                                        "/{id}",
-                                        patch(update_event_booking).delete(cancel_event_booking),
-                                    )
-                                    .route("/export/{event_id}", get(export_event_bookings))
-                                    .route(
-                                        "/participants_list/{event_id}",
-                                        get(export_event_participants_list),
-                                    ),
-                            )
-                            .nest(
-                                "/payments",
-                                Router::new()
-                                    .route("/verify", post(verify_payments))
-                                    .route("/unpaid/{event_type}", get(unpaid_bookings)),
-                            ),
-                    )
-                    .nest("/contact", Router::new().route("/emails", post(emails)))
-                    .nest(
-                        "/news",
-                        Router::new().route("/subscribers", get(subscribers)),
-                    )
-                    .nest(
-                        "/tasks",
-                        Router::new()
-                            .route(
-                                "/send_payment_reminders/{event_type}",
-                                get(send_payment_reminders),
-                            )
-                            .route(
-                                "/send_participation_confirmation/{event_id}",
-                                get(send_participation_confirmation),
-                            ),
-                    )
-                    .layer(axum::middleware::from_fn(auth_middleware_fn)),
-            ),
-    )
+    let (public, openapi) = public_routes().split_for_parts();
+    let openapi = Arc::new(openapi);
+
+    public
+        .route(
+            "/api/openapi.json",
+            get(move || {
+                let openapi = openapi.clone();
+                async move { Json(openapi.as_ref().clone()) }
+            }),
+        )
+        .merge(non_spec_routes())
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -365,16 +409,27 @@ async fn api_key_middleware_fn(
 
 // auth: session JWT exchange
 
-#[derive(Deserialize)]
+#[derive(Deserialize, ToSchema)]
 struct SessionExchangeRequest {
     google_token: String,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
 struct SessionExchangeResponse {
     token: String,
 }
 
+#[utoipa::path(
+    post,
+    path = "/session",
+    tag = "auth",
+    request_body = SessionExchangeRequest,
+    responses(
+        (status = 200, description = "Session token", body = SessionExchangeResponse),
+        (status = 401, description = "Invalid Google token"),
+        (status = 403, description = "Access denied")
+    )
+)]
 async fn exchange_session(
     State(state): State<AppState>,
     Json(req): Json<SessionExchangeRequest>,
@@ -480,7 +535,7 @@ where
     deserializer.deserialize_any(StringVecVisitor)
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, IntoParams)]
 struct EventsQueryParams {
     beta: Option<bool>,
     #[serde(default, deserialize_with = "deserialize_lifecycle_status_list")]
@@ -488,7 +543,7 @@ struct EventsQueryParams {
     subscribers: Option<bool>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, IntoParams)]
 pub(crate) struct EventCountersQueryParams {
     beta: bool,
 }
@@ -509,6 +564,13 @@ pub(crate) struct UpdateEventBookingQueryParams {
     update_payment: Option<bool>,
 }
 
+#[utoipa::path(
+    get,
+    path = "/",
+    tag = "events",
+    params(EventsQueryParams),
+    responses((status = 200, description = "Public events", body = Vec<Event>))
+)]
 async fn events(
     State(state): State<AppState>,
     mut query: Query<EventsQueryParams>,
@@ -539,11 +601,24 @@ async fn admin_events(
     Ok(Json(events))
 }
 
+#[utoipa::path(
+    get,
+    path = "/custom_fields",
+    tag = "events",
+    responses((status = 200, description = "Event custom fields", body = Vec<EventCustomField>))
+)]
 async fn custom_fields(State(state): State<AppState>) -> Result<impl IntoResponse, ResponseError> {
     let custom_fields = events::get_all_custom_fields(&state.pg_pool).await?;
     Ok(Json(custom_fields))
 }
 
+#[utoipa::path(
+    get,
+    path = "/counter",
+    tag = "events",
+    params(EventCountersQueryParams),
+    responses((status = 200, description = "Event booking counters", body = Vec<EventCounter>))
+)]
 async fn counter(
     State(state): State<AppState>,
     query: Query<EventCountersQueryParams>,
@@ -552,6 +627,16 @@ async fn counter(
     Ok(Json(event_counters))
 }
 
+#[utoipa::path(
+    post,
+    path = "/booking",
+    tag = "events",
+    request_body = EventBooking,
+    responses(
+        (status = 200, description = "Booking result", body = BookingResponse),
+        (status = 400, description = "Invalid captcha token or booking data")
+    )
+)]
 async fn booking(
     State(state): State<AppState>,
     ClientIp(ip): ClientIp,
@@ -562,6 +647,13 @@ async fn booking(
     Ok(Json(response))
 }
 
+#[utoipa::path(
+    get,
+    path = "/prebooking/{hash}",
+    tag = "events",
+    params(("hash" = String, Path, description = "Prebooking link hash")),
+    responses((status = 200, description = "Prebooking result", body = BookingResponse))
+)]
 async fn prebooking(
     State(state): State<AppState>,
     Path(hash): Path<String>,
@@ -570,11 +662,19 @@ async fn prebooking(
     Ok(Json(response))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, ToSchema)]
 struct IbanPayload {
     iban: String,
 }
 
+#[utoipa::path(
+    post,
+    path = "/prebooking/{hash}/iban",
+    tag = "events",
+    params(("hash" = String, Path, description = "Prebooking link hash")),
+    request_body = IbanPayload,
+    responses((status = 200, description = "Prebooking with IBAN result", body = BookingResponse))
+)]
 async fn prebooking_iban(
     State(state): State<AppState>,
     Path(hash): Path<String>,
@@ -709,6 +809,16 @@ async fn export_sepa_xml(
 
 // news
 
+#[utoipa::path(
+    post,
+    path = "/subscribe",
+    tag = "news",
+    request_body = NewsSubscription,
+    responses(
+        (status = 200, description = "Subscribed"),
+        (status = 400, description = "Invalid captcha token or subscription data")
+    )
+)]
 async fn subscribe(
     State(state): State<AppState>,
     ClientIp(ip): ClientIp,
@@ -719,6 +829,16 @@ async fn subscribe(
     Ok(StatusCode::OK)
 }
 
+#[utoipa::path(
+    post,
+    path = "/unsubscribe",
+    tag = "news",
+    request_body = NewsSubscription,
+    responses(
+        (status = 200, description = "Unsubscribed"),
+        (status = 400, description = "Invalid captcha token or subscription data")
+    )
+)]
 async fn unsubscribe(
     State(state): State<AppState>,
     ClientIp(ip): ClientIp,
@@ -749,11 +869,23 @@ async fn subscribers(
 
 // calendar
 
+#[utoipa::path(
+    get,
+    path = "/appointments",
+    tag = "calendar",
+    responses((status = 200, description = "Public calendar appointments", body = Vec<Appointment>))
+)]
 async fn appointments(State(state): State<AppState>) -> Result<impl IntoResponse, ResponseError> {
     let result = calendar::appointments(&*state.calendar_api).await?;
     Ok(Json(result))
 }
 
+#[utoipa::path(
+    post,
+    path = "/notifications",
+    tag = "calendar",
+    responses((status = 200, description = "Notification accepted"))
+)]
 async fn notifications(
     State(_state): State<AppState>,
     headers: HeaderMap,
@@ -783,6 +915,16 @@ struct EmailsBody {
     event: Option<EventEmail>,
 }
 
+#[utoipa::path(
+    post,
+    path = "/message",
+    tag = "contact",
+    request_body = ContactMessage,
+    responses(
+        (status = 200, description = "Message sent"),
+        (status = 400, description = "Invalid captcha token or message data")
+    )
+)]
 async fn message(
     State(state): State<AppState>,
     ClientIp(ip): ClientIp,
@@ -807,6 +949,16 @@ async fn emails(
 
 // membership
 
+#[utoipa::path(
+    post,
+    path = "/application",
+    tag = "membership",
+    request_body = MembershipApplication,
+    responses(
+        (status = 200, description = "Application submitted"),
+        (status = 400, description = "Invalid captcha token or application data")
+    )
+)]
 async fn membership_application(
     State(state): State<AppState>,
     ClientIp(ip): ClientIp,
@@ -1244,6 +1396,69 @@ mod tests {
         assert_eq!(
             status(&app, "/api/does-not-exist").await,
             StatusCode::NOT_FOUND
+        );
+    }
+
+    const OPENAPI_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/openapi.json");
+
+    fn serialize_openapi() -> String {
+        let json = serde_json::to_string_pretty(&public_openapi())
+            .expect("generated OpenAPI spec should serialize");
+        format!("{json}\n")
+    }
+
+    #[test]
+    fn openapi_spec_matches_committed_artifact() {
+        let generated = serialize_openapi();
+
+        if std::env::var("UPDATE_OPENAPI").as_deref() == Ok("1") {
+            std::fs::write(OPENAPI_PATH, generated).expect("openapi.json should be writable");
+            return;
+        }
+
+        let committed =
+            std::fs::read_to_string(OPENAPI_PATH).expect("committed openapi.json should exist");
+        assert_eq!(
+            committed, generated,
+            "openapi.json is stale; regenerate it with `UPDATE_OPENAPI=1 cargo test openapi`"
+        );
+    }
+
+    #[test]
+    fn openapi_spec_covers_public_routes_only() {
+        let spec = public_openapi();
+        let paths = spec
+            .paths
+            .paths
+            .keys()
+            .map(String::as_str)
+            .collect::<HashSet<_>>();
+
+        let expected = [
+            "/api/events",
+            "/api/events/custom_fields",
+            "/api/events/counter",
+            "/api/events/booking",
+            "/api/events/prebooking/{hash}",
+            "/api/events/prebooking/{hash}/iban",
+            "/api/news/subscribe",
+            "/api/news/unsubscribe",
+            "/api/contact/message",
+            "/api/calendar/appointments",
+            "/api/calendar/notifications",
+            "/api/membership/application",
+            "/api/auth/session",
+        ];
+        assert_eq!(paths.len(), expected.len());
+        for path in expected {
+            assert!(paths.contains(path), "missing path {path}");
+        }
+
+        assert!(
+            !paths
+                .iter()
+                .any(|path| path.contains("/tasks") || path.contains("/admin")),
+            "internal routes leaked into the public spec"
         );
     }
 }

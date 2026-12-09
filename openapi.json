@@ -1,0 +1,1153 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "SVE Backend API",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/api/auth/session": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "exchange_session",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionExchangeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Session token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionExchangeResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid Google token"
+          },
+          "403": {
+            "description": "Access denied"
+          }
+        }
+      }
+    },
+    "/api/calendar/appointments": {
+      "get": {
+        "tags": [
+          "calendar"
+        ],
+        "operationId": "appointments",
+        "responses": {
+          "200": {
+            "description": "Public calendar appointments",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Appointment"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/calendar/notifications": {
+      "post": {
+        "tags": [
+          "calendar"
+        ],
+        "operationId": "notifications",
+        "responses": {
+          "200": {
+            "description": "Notification accepted"
+          }
+        }
+      }
+    },
+    "/api/contact/message": {
+      "post": {
+        "tags": [
+          "contact"
+        ],
+        "operationId": "message",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContactMessage"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Message sent"
+          },
+          "400": {
+            "description": "Invalid captcha token or message data"
+          }
+        }
+      }
+    },
+    "/api/events": {
+      "get": {
+        "tags": [
+          "events"
+        ],
+        "operationId": "events",
+        "parameters": [
+          {
+            "name": "beta",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "items": {
+                "$ref": "#/components/schemas/LifecycleStatus"
+              }
+            }
+          },
+          {
+            "name": "subscribers",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Public events",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Event"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/events/booking": {
+      "post": {
+        "tags": [
+          "events"
+        ],
+        "operationId": "booking",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EventBooking"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Booking result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookingResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid captcha token or booking data"
+          }
+        }
+      }
+    },
+    "/api/events/counter": {
+      "get": {
+        "tags": [
+          "events"
+        ],
+        "operationId": "counter",
+        "parameters": [
+          {
+            "name": "beta",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Event booking counters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/EventCounter"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/events/custom_fields": {
+      "get": {
+        "tags": [
+          "events"
+        ],
+        "operationId": "custom_fields",
+        "responses": {
+          "200": {
+            "description": "Event custom fields",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/EventCustomField"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/events/prebooking/{hash}": {
+      "get": {
+        "tags": [
+          "events"
+        ],
+        "operationId": "prebooking",
+        "parameters": [
+          {
+            "name": "hash",
+            "in": "path",
+            "description": "Prebooking link hash",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Prebooking result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookingResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/events/prebooking/{hash}/iban": {
+      "post": {
+        "tags": [
+          "events"
+        ],
+        "operationId": "prebooking_iban",
+        "parameters": [
+          {
+            "name": "hash",
+            "in": "path",
+            "description": "Prebooking link hash",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IbanPayload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Prebooking with IBAN result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookingResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/membership/application": {
+      "post": {
+        "tags": [
+          "membership"
+        ],
+        "operationId": "membership_application",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MembershipApplication"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Application submitted"
+          },
+          "400": {
+            "description": "Invalid captcha token or application data"
+          }
+        }
+      }
+    },
+    "/api/news/subscribe": {
+      "post": {
+        "tags": [
+          "news"
+        ],
+        "operationId": "subscribe",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewsSubscription"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Subscribed"
+          },
+          "400": {
+            "description": "Invalid captcha token or subscription data"
+          }
+        }
+      }
+    },
+    "/api/news/unsubscribe": {
+      "post": {
+        "tags": [
+          "news"
+        ],
+        "operationId": "unsubscribe",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewsSubscription"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Unsubscribed"
+          },
+          "400": {
+            "description": "Invalid captcha token or subscription data"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Appointment": {
+        "type": "object",
+        "required": [
+          "sort_index"
+        ],
+        "properties": {
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "end_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "end_date_time": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "link": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sort_index": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "start_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "start_date_time": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "BookingResponse": {
+        "type": "object",
+        "required": [
+          "success",
+          "message",
+          "counter"
+        ],
+        "properties": {
+          "counter": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EventCounter"
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "requires_iban": {
+            "type": "boolean"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ContactMessage": {
+        "type": "object",
+        "required": [
+          "type",
+          "to",
+          "name",
+          "email",
+          "message"
+        ],
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "to": {
+            "type": "string"
+          },
+          "token": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "$ref": "#/components/schemas/MessageType"
+          }
+        }
+      },
+      "Event": {
+        "type": "object",
+        "required": [
+          "id",
+          "created",
+          "type",
+          "status",
+          "name",
+          "sort_index",
+          "short_description",
+          "description",
+          "image",
+          "light",
+          "dates",
+          "duration_in_minutes",
+          "max_subscribers",
+          "max_waiting_list",
+          "price_member",
+          "price_non_member",
+          "location",
+          "booking_template",
+          "external_operator",
+          "reminder_enabled",
+          "custom_fields",
+          "payment_method"
+        ],
+        "properties": {
+          "alt_booking_button_text": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "alt_email_address": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "booking_template": {
+            "type": "string"
+          },
+          "closed": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "cost_per_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "custom_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "custom_fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EventCustomField"
+            }
+          },
+          "dates": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          "description": {
+            "type": "string"
+          },
+          "duration_in_minutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "external_operator": {
+            "type": "boolean"
+          },
+          "id": {
+            "$ref": "#/components/schemas/EventId"
+          },
+          "image": {
+            "type": "string"
+          },
+          "light": {
+            "type": "boolean"
+          },
+          "location": {
+            "type": "string"
+          },
+          "manager_recipients": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "max_subscribers": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "max_waiting_list": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "name": {
+            "type": "string"
+          },
+          "payment_account": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "payment_method": {
+            "$ref": "#/components/schemas/PaymentMethod"
+          },
+          "price_member": {
+            "type": "string"
+          },
+          "price_non_member": {
+            "type": "string"
+          },
+          "reminder_enabled": {
+            "type": "boolean"
+          },
+          "short_description": {
+            "type": "string"
+          },
+          "sort_index": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "status": {
+            "$ref": "#/components/schemas/LifecycleStatus"
+          },
+          "subscribers": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/EventSubscription"
+            }
+          },
+          "type": {
+            "$ref": "#/components/schemas/EventType"
+          }
+        }
+      },
+      "EventBooking": {
+        "type": "object",
+        "required": [
+          "event_id",
+          "first_name",
+          "last_name",
+          "street",
+          "city",
+          "email",
+          "custom_values"
+        ],
+        "properties": {
+          "city": {
+            "type": "string"
+          },
+          "comments": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "custom_values": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "email": {
+            "type": "string"
+          },
+          "event_id": {
+            "$ref": "#/components/schemas/EventId"
+          },
+          "first_name": {
+            "type": "string"
+          },
+          "iban": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_name": {
+            "type": "string"
+          },
+          "member": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "street": {
+            "type": "string"
+          },
+          "token": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updates": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      "EventCounter": {
+        "type": "object",
+        "required": [
+          "id",
+          "max_subscribers",
+          "max_waiting_list",
+          "subscribers",
+          "waiting_list"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/EventId"
+          },
+          "max_subscribers": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "max_waiting_list": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "subscribers": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "waiting_list": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "EventCustomField": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "type",
+          "price_relevant"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "max_value": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "min_value": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "name": {
+            "type": "string"
+          },
+          "price_relevant": {
+            "type": "boolean"
+          },
+          "type": {
+            "$ref": "#/components/schemas/EventCustomFieldType"
+          }
+        }
+      },
+      "EventCustomFieldType": {
+        "type": "string",
+        "enum": [
+          "Text",
+          "Number"
+        ]
+      },
+      "EventId": {
+        "type": "string"
+      },
+      "EventSubscription": {
+        "type": "object",
+        "required": [
+          "id",
+          "created",
+          "first_name",
+          "last_name",
+          "street",
+          "city",
+          "email",
+          "enrolled",
+          "member",
+          "payment_id",
+          "custom_values"
+        ],
+        "properties": {
+          "city": {
+            "type": "string"
+          },
+          "comment": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "custom_values": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "email": {
+            "type": "string"
+          },
+          "enrolled": {
+            "type": "boolean"
+          },
+          "first_name": {
+            "type": "string"
+          },
+          "iban": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "last_name": {
+            "type": "string"
+          },
+          "member": {
+            "type": "boolean"
+          },
+          "payment_confirmed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "payment_id": {
+            "type": "string"
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sepa_exported_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "street": {
+            "type": "string"
+          }
+        }
+      },
+      "EventType": {
+        "type": "string",
+        "enum": [
+          "Fitness",
+          "Events"
+        ]
+      },
+      "IbanPayload": {
+        "type": "object",
+        "required": [
+          "iban"
+        ],
+        "properties": {
+          "iban": {
+            "type": "string"
+          }
+        }
+      },
+      "LifecycleStatus": {
+        "type": "string",
+        "enum": [
+          "Draft",
+          "Review",
+          "Published",
+          "Running",
+          "Finished",
+          "Closed",
+          "Archived"
+        ]
+      },
+      "MembershipApplication": {
+        "type": "object",
+        "required": [
+          "salutation",
+          "first_name",
+          "last_name",
+          "street",
+          "zipcode",
+          "city",
+          "email",
+          "phone",
+          "gender",
+          "birthday",
+          "iban",
+          "account_owner",
+          "membership_type",
+          "newsletter"
+        ],
+        "properties": {
+          "account_owner": {
+            "type": "string"
+          },
+          "birthday": {
+            "type": "string"
+          },
+          "city": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "family_members": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/MembershipFamilyMember"
+            }
+          },
+          "first_name": {
+            "type": "string"
+          },
+          "gender": {
+            "type": "string"
+          },
+          "iban": {
+            "type": "string"
+          },
+          "last_name": {
+            "type": "string"
+          },
+          "membership_type": {
+            "$ref": "#/components/schemas/MembershipType"
+          },
+          "newsletter": {
+            "type": "boolean"
+          },
+          "phone": {
+            "type": "string"
+          },
+          "salutation": {
+            "type": "string"
+          },
+          "street": {
+            "type": "string"
+          },
+          "token": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "zipcode": {
+            "type": "string"
+          }
+        }
+      },
+      "MembershipFamilyMember": {
+        "type": "object",
+        "required": [
+          "first_name",
+          "last_name",
+          "birthday"
+        ],
+        "properties": {
+          "birthday": {
+            "type": "string"
+          },
+          "first_name": {
+            "type": "string"
+          },
+          "last_name": {
+            "type": "string"
+          }
+        }
+      },
+      "MembershipType": {
+        "type": "string",
+        "enum": [
+          "Fitness",
+          "Family",
+          "AdultActive",
+          "AdultSuporting",
+          "AdultPremium",
+          "Youth",
+          "Free"
+        ]
+      },
+      "MessageType": {
+        "type": "string",
+        "enum": [
+          "General",
+          "Events",
+          "Fitness",
+          "Kunstrasen",
+          "Mitglieder"
+        ]
+      },
+      "NewsSubscription": {
+        "type": "object",
+        "required": [
+          "email",
+          "types"
+        ],
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "token": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "types": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NewsTopic"
+            }
+          }
+        }
+      },
+      "NewsTopic": {
+        "type": "string",
+        "enum": [
+          "General",
+          "Events",
+          "Fitness"
+        ]
+      },
+      "PaymentMethod": {
+        "type": "string",
+        "enum": [
+          "BankTransfer",
+          "SepaDirectDebit"
+        ]
+      },
+      "SessionExchangeRequest": {
+        "type": "object",
+        "required": [
+          "google_token"
+        ],
+        "properties": {
+          "google_token": {
+            "type": "string"
+          }
+        }
+      },
+      "SessionExchangeResponse": {
+        "type": "object",
+        "required": [
+          "token"
+        ],
+        "properties": {
+          "token": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}
