@@ -194,12 +194,6 @@ fn with_app_state(router: Router<AppState>, state: AppState) -> Router {
     router.layer(Extension(state.clone())).with_state(state)
 }
 
-fn api_info() -> utoipa::openapi::Info {
-    // Contract version, independent of the crate version: the artifact only
-    // changes when the published API changes.
-    utoipa::openapi::Info::new("SVE Backend API", "1.0.0")
-}
-
 /// Declares the routes covered by the OpenAPI spec without attaching state.
 /// Handlers are registered through [`routes!`] so the spec and the served
 /// routes cannot drift apart.
@@ -268,7 +262,9 @@ fn spec_routes() -> OpenApiRouter<AppState> {
                     .layer(axum::middleware::from_fn(auth_middleware_fn)),
             ),
     );
-    router.get_openapi_mut().info = api_info();
+    // Contract version, independent of the crate version: the artifact only
+    // changes when the published API changes.
+    router.get_openapi_mut().info = utoipa::openapi::Info::new("SVE Backend API", "1.0.0");
     router
 }
 
@@ -527,19 +523,24 @@ where
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
 struct EventsQueryParams {
     beta: Option<bool>,
+    /// Comma-separated lifecycle statuses
     #[serde(default, deserialize_with = "deserialize_lifecycle_status_list")]
+    #[param(value_type = Option<String>)]
     status: Option<Vec<LifecycleStatus>>,
     subscribers: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
 pub(crate) struct EventCountersQueryParams {
     beta: bool,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
 pub(crate) struct SubscribersQueryParams {
     topic: String,
 }
@@ -551,6 +552,7 @@ pub(crate) struct VerifyPaymentInput {
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
 pub(crate) struct UpdateEventBookingQueryParams {
     update_payment: Option<bool>,
 }
@@ -1571,6 +1573,53 @@ mod tests {
         assert!(
             !paths.iter().any(|path| path.contains("/tasks")),
             "internal task routes leaked into the spec"
+        );
+    }
+
+    #[test]
+    fn openapi_spec_encodes_wire_formats() {
+        let spec = serde_json::to_value(spec_openapi()).expect("spec should serialize");
+
+        for path in [
+            "/api/events",
+            "/api/events/counter",
+            "/api/admin/news/subscribers",
+        ] {
+            let params = spec["paths"][path]["get"]["parameters"]
+                .as_array()
+                .unwrap_or_else(|| panic!("{path} should have query parameters"));
+            for param in params {
+                assert_eq!(
+                    param["in"], "query",
+                    "{} on {path} must be a query parameter",
+                    param["name"]
+                );
+            }
+        }
+
+        assert_eq!(
+            spec["paths"]["/api/events"]["get"]["parameters"][1]["name"],
+            "status"
+        );
+        assert_eq!(
+            spec["paths"]["/api/events"]["get"]["parameters"][1]["schema"]["type"],
+            "string"
+        );
+
+        assert_eq!(spec["components"]["schemas"]["EventId"]["type"], "string");
+        assert_eq!(
+            spec["components"]["schemas"]["Event"]["properties"]["price_member"]["type"],
+            "string"
+        );
+        assert!(
+            spec["components"]["schemas"]["MembershipApplication"]["properties"]
+                .get("start_date")
+                .is_none(),
+            "start_date must stay out of the schema"
+        );
+        assert_eq!(
+            spec["components"]["schemas"]["BinaryResponse"]["format"],
+            "binary"
         );
     }
 }
