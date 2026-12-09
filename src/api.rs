@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use anyhow::{Result, anyhow};
 use axum::body::Body;
-use axum::extract::{self, FromRequestParts, Path, Query, State};
+use axum::extract::{self, Extension, FromRequestParts, Path, Query, State};
 use axum::http::{
     Request, StatusCode,
     header::{self, HeaderMap},
@@ -176,112 +176,118 @@ pub(crate) async fn router(pg_pool: PgPool, secrets: Arc<dyn SecretProvider>) ->
         captcha_verifier,
     };
 
-    Ok(Router::new()
-        .nest(
-            "/api",
-            Router::new()
-                .nest(
-                    "/events",
-                    Router::new()
-                        .route("/", get(events))
-                        .route("/custom_fields", get(custom_fields))
-                        .route("/counter", get(counter))
-                        .route("/booking", post(booking))
-                        .route("/prebooking/{hash}", get(prebooking))
-                        .route("/prebooking/{hash}/iban", post(prebooking_iban)),
-                )
-                .nest(
-                    "/news",
-                    Router::new()
-                        .route("/subscribe", post(subscribe))
-                        .route("/unsubscribe", post(unsubscribe)),
-                )
-                .nest("/contact", Router::new().route("/message", post(message)))
-                .nest(
-                    "/calendar",
-                    Router::new()
-                        .route("/appointments", get(appointments))
-                        .route("/notifications", post(notifications)),
-                )
-                .nest(
-                    "/membership",
-                    Router::new().route("/application", post(membership_application)),
-                )
-                .nest(
-                    "/auth",
-                    Router::new().route("/session", post(exchange_session)),
-                )
-                .nest(
-                    "/tasks",
-                    Router::new()
-                        .route("/check_email_connectivity", get(check_email_connectivity))
-                        .route("/renew_calendar_watch", get(renew_calendar_watch))
-                        .route("/send_event_reminders", get(send_event_reminders))
-                        .route(
-                            "/send_manager_event_reminders",
-                            get(send_manager_event_reminders),
-                        )
-                        .route("/close_finished_events", get(close_finished_events))
-                        .layer(axum::middleware::from_fn_with_state(
-                            state.clone(),
-                            api_key_middleware_fn,
-                        )),
-                )
-                .nest(
-                    "/admin",
-                    Router::new()
-                        .nest(
-                            "/events",
-                            Router::new()
-                                .route("/", get(admin_events))
-                                .route("/update", post(update))
-                                .route("/{id}", delete(delete_event))
-                                .route("/{id}/sepa_xml", post(export_sepa_xml))
-                                .nest(
-                                    "/booking",
-                                    Router::new()
-                                        .route(
-                                            "/{id}",
-                                            patch(update_event_booking)
-                                                .delete(cancel_event_booking),
-                                        )
-                                        .route("/export/{event_id}", get(export_event_bookings))
-                                        .route(
-                                            "/participants_list/{event_id}",
-                                            get(export_event_participants_list),
-                                        ),
-                                )
-                                .nest(
-                                    "/payments",
-                                    Router::new()
-                                        .route("/verify", post(verify_payments))
-                                        .route("/unpaid/{event_type}", get(unpaid_bookings)),
-                                ),
-                        )
-                        .nest("/contact", Router::new().route("/emails", post(emails)))
-                        .nest(
-                            "/news",
-                            Router::new().route("/subscribers", get(subscribers)),
-                        )
-                        .nest(
-                            "/tasks",
-                            Router::new()
-                                .route(
-                                    "/send_payment_reminders/{event_type}",
-                                    get(send_payment_reminders),
-                                )
-                                .route(
-                                    "/send_participation_confirmation/{event_id}",
-                                    get(send_participation_confirmation),
-                                ),
-                        )
-                        .layer(axum::middleware::from_fn_with_state(
-                            state.clone(),
-                            auth_middleware_fn,
-                        )),
-                ),
-        )
-        .with_state(state))
+    Ok(with_app_state(routes(), state))
+}
+
+/// Attaches [`AppState`] to the composed routes.
+///
+/// `AppState` is also exposed as a request extension so `from_fn` middleware
+/// can read it at request time without capturing it during composition.
+fn with_app_state(routes: Router<AppState>, state: AppState) -> Router {
+    routes.layer(Extension(state.clone())).with_state(state)
+}
+
+/// Declares every API route and middleware layer without attaching state.
+///
+/// Callers attach [`AppState`] with [`Router::with_state`].
+fn routes() -> Router<AppState> {
+    Router::new().nest(
+        "/api",
+        Router::new()
+            .nest(
+                "/events",
+                Router::new()
+                    .route("/", get(events))
+                    .route("/custom_fields", get(custom_fields))
+                    .route("/counter", get(counter))
+                    .route("/booking", post(booking))
+                    .route("/prebooking/{hash}", get(prebooking))
+                    .route("/prebooking/{hash}/iban", post(prebooking_iban)),
+            )
+            .nest(
+                "/news",
+                Router::new()
+                    .route("/subscribe", post(subscribe))
+                    .route("/unsubscribe", post(unsubscribe)),
+            )
+            .nest("/contact", Router::new().route("/message", post(message)))
+            .nest(
+                "/calendar",
+                Router::new()
+                    .route("/appointments", get(appointments))
+                    .route("/notifications", post(notifications)),
+            )
+            .nest(
+                "/membership",
+                Router::new().route("/application", post(membership_application)),
+            )
+            .nest(
+                "/auth",
+                Router::new().route("/session", post(exchange_session)),
+            )
+            .nest(
+                "/tasks",
+                Router::new()
+                    .route("/check_email_connectivity", get(check_email_connectivity))
+                    .route("/renew_calendar_watch", get(renew_calendar_watch))
+                    .route("/send_event_reminders", get(send_event_reminders))
+                    .route(
+                        "/send_manager_event_reminders",
+                        get(send_manager_event_reminders),
+                    )
+                    .route("/close_finished_events", get(close_finished_events))
+                    .layer(axum::middleware::from_fn(api_key_middleware_fn)),
+            )
+            .nest(
+                "/admin",
+                Router::new()
+                    .nest(
+                        "/events",
+                        Router::new()
+                            .route("/", get(admin_events))
+                            .route("/update", post(update))
+                            .route("/{id}", delete(delete_event))
+                            .route("/{id}/sepa_xml", post(export_sepa_xml))
+                            .nest(
+                                "/booking",
+                                Router::new()
+                                    .route(
+                                        "/{id}",
+                                        patch(update_event_booking).delete(cancel_event_booking),
+                                    )
+                                    .route("/export/{event_id}", get(export_event_bookings))
+                                    .route(
+                                        "/participants_list/{event_id}",
+                                        get(export_event_participants_list),
+                                    ),
+                            )
+                            .nest(
+                                "/payments",
+                                Router::new()
+                                    .route("/verify", post(verify_payments))
+                                    .route("/unpaid/{event_type}", get(unpaid_bookings)),
+                            ),
+                    )
+                    .nest("/contact", Router::new().route("/emails", post(emails)))
+                    .nest(
+                        "/news",
+                        Router::new().route("/subscribers", get(subscribers)),
+                    )
+                    .nest(
+                        "/tasks",
+                        Router::new()
+                            .route(
+                                "/send_payment_reminders/{event_type}",
+                                get(send_payment_reminders),
+                            )
+                            .route(
+                                "/send_participation_confirmation/{event_id}",
+                                get(send_participation_confirmation),
+                            ),
+                    )
+                    .layer(axum::middleware::from_fn(auth_middleware_fn)),
+            ),
+    )
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -307,7 +313,7 @@ struct AppState {
 }
 
 async fn auth_middleware_fn(
-    State(state): State<AppState>,
+    Extension(state): Extension<AppState>,
     req: Request<Body>,
     next: Next,
 ) -> Response {
@@ -341,7 +347,7 @@ async fn auth_middleware_fn(
 }
 
 async fn api_key_middleware_fn(
-    State(state): State<AppState>,
+    Extension(state): Extension<AppState>,
     req: Request<Body>,
     next: Next,
 ) -> Response {
@@ -913,10 +919,13 @@ mod tests {
 
     use pretty_assertions::assert_eq;
     use serde::Serialize;
+    use sqlx::postgres::PgPoolOptions;
+    use tower::ServiceExt;
 
     use crate::logic::contact::{CaptchaError, MockCaptchaVerifier};
     use crate::logic::jwks::FakeJwksFetcher;
     use crate::logic::jwks::generate_test_rsa_key;
+    use crate::logic::secrets::MockSecretProvider;
 
     #[derive(Debug, Serialize)]
     struct GoogleClaimsForTest {
@@ -1176,5 +1185,76 @@ mod tests {
             err.contains("simulated network failure"),
             "expected network failure in error, got: {err}"
         );
+    }
+
+    fn placeholder_state() -> AppState {
+        let secrets: Arc<dyn SecretProvider> = Arc::new(MockSecretProvider::new());
+
+        AppState {
+            pg_pool: PgPoolOptions::new()
+                .connect_lazy("postgres://placeholder@localhost/placeholder")
+                .expect("placeholder database URL should parse"),
+            jwks_fetcher: Arc::new(FakeJwksFetcher::new()),
+            allowed_emails: vec!["fitness@sv-eutingen.de".to_string()],
+            allowed_domain: "sv-eutingen.de".to_string(),
+            task_api_key: "placeholder-task-api-key".to_string(),
+            session_secret: test_secret(),
+            secrets: secrets.clone(),
+            email_sender: RealEmailGateway::new(secrets.clone()),
+            calendar_api: Arc::new(GoogleCalendarApi::new(secrets)),
+            captcha_verifier: Arc::new(MockCaptchaVerifier::new()),
+        }
+    }
+
+    #[tokio::test]
+    async fn composed_router_has_expected_routes_without_live_state() {
+        let app = with_app_state(routes(), placeholder_state());
+
+        // API-key middleware resolves state at request time.
+        let response = app
+            .clone()
+            .oneshot(
+                Request::get("/api/tasks/check_email_connectivity")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+
+        // Admin routes are behind the auth middleware.
+        let response = app
+            .clone()
+            .oneshot(
+                Request::get("/api/admin/news/subscribers")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+
+        // A known public route is registered even for an unsupported method.
+        let response = app
+            .clone()
+            .oneshot(
+                Request::get("/api/contact/message")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
+
+        // Unknown paths still do not match.
+        let response = app
+            .oneshot(
+                Request::get("/api/does-not-exist")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
     }
 }
