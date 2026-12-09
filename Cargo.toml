@@ -88,6 +88,8 @@ rustls = "0.23.46"
 hcaptcha = { version = "3.2.8", default-features = false, features = ["rustls-backend"] }
 jsonwebtoken = { version = "11.1.0", features = ["aws_lc_rs"] }
 icalendar = "0.17.17"
+utoipa = { version = "6", features = ["chrono"] }
+utoipa-axum = "0.3"
 
 [build-dependencies]
 mrml = "6.0.1"

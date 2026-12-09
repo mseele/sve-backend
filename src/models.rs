@@ -10,6 +10,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::fmt::{Debug, Display};
 use std::ops::Deref;
 use std::str::FromStr;
+use utoipa::{PartialSchema, ToSchema};
 
 use crate::{email, hashids};
 
@@ -73,7 +74,19 @@ impl From<i32> for EventId {
     }
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+// `EventId` serializes as a hashids string, so the schema must be a string,
+// not the underlying integer.
+impl PartialSchema for EventId {
+    fn schema() -> utoipa::openapi::RefOr<utoipa::openapi::schema::Schema> {
+        utoipa::openapi::schema::ObjectBuilder::new()
+            .schema_type(utoipa::openapi::schema::Type::String)
+            .into()
+    }
+}
+
+impl ToSchema for EventId {}
+
+#[derive(Serialize, Deserialize, Debug, Clone, ToSchema)]
 pub(crate) struct Event {
     pub(crate) id: EventId,
     pub(crate) created: DateTime<Utc>,
@@ -93,8 +106,11 @@ pub(crate) struct Event {
     pub(crate) duration_in_minutes: i16,
     pub(crate) max_subscribers: i16,
     pub(crate) max_waiting_list: i16,
+    #[schema(value_type = String)]
     pub(crate) price_member: BigDecimal,
+    #[schema(value_type = String)]
     pub(crate) price_non_member: BigDecimal,
+    #[schema(value_type = Option<String>)]
     pub(crate) cost_per_date: Option<BigDecimal>,
     pub(crate) location: String,
     pub(crate) booking_template: String,
@@ -242,7 +258,7 @@ pub(crate) struct PartialEvent {
     pub(crate) payment_method: Option<PaymentMethod>,
 }
 
-#[derive(Serialize, Deserialize, Debug, Copy, Clone, PartialEq, sqlx::Type)]
+#[derive(Serialize, Deserialize, Debug, Copy, Clone, PartialEq, sqlx::Type, ToSchema)]
 #[sqlx(type_name = "event_type")]
 pub(crate) enum EventType {
     Fitness,
@@ -309,7 +325,7 @@ impl FromStr for EventType {
     }
 }
 
-#[derive(Serialize, Deserialize, Debug, Copy, Clone, PartialEq, sqlx::Type)]
+#[derive(Serialize, Deserialize, Debug, Copy, Clone, PartialEq, sqlx::Type, ToSchema)]
 #[sqlx(type_name = "lifecycle_status")]
 pub(crate) enum LifecycleStatus {
     /// Not visible and not bookable.
@@ -350,7 +366,7 @@ impl LifecycleStatus {
     }
 }
 
-#[derive(Serialize, Deserialize, Debug, Copy, Clone, PartialEq, sqlx::Type)]
+#[derive(Serialize, Deserialize, Debug, Copy, Clone, PartialEq, sqlx::Type, ToSchema)]
 #[sqlx(type_name = "payment_method")]
 pub(crate) enum PaymentMethod {
     BankTransfer,
@@ -374,14 +390,14 @@ impl FromStr for LifecycleStatus {
     }
 }
 
-#[derive(Serialize, Deserialize, Debug, Copy, Clone, sqlx::Type)]
+#[derive(Serialize, Deserialize, Debug, Copy, Clone, sqlx::Type, ToSchema)]
 #[sqlx(type_name = "event_cf_type")]
 pub(crate) enum EventCustomFieldType {
     Text,
     Number,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, ToSchema)]
 pub(crate) struct EventCustomField {
     pub(crate) id: i32,
     pub(crate) name: String,
@@ -470,7 +486,7 @@ impl BookingCustomFieldValues {
     }
 }
 
-#[derive(Deserialize, Debug)]
+#[derive(Deserialize, Debug, ToSchema)]
 pub(crate) struct EventBooking {
     pub(crate) event_id: EventId,
     pub(crate) first_name: String,
@@ -529,7 +545,7 @@ impl EventBooking {
     }
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, ToSchema)]
 pub(crate) struct EventCounter {
     pub(crate) id: EventId,
     pub(crate) max_subscribers: i16,
@@ -563,7 +579,7 @@ impl EventCounter {
     }
 }
 
-#[derive(Serialize, Debug)]
+#[derive(Serialize, Debug, ToSchema)]
 pub(crate) struct BookingResponse {
     pub(crate) success: bool,
     message: String,
@@ -601,7 +617,7 @@ impl BookingResponse {
     }
 }
 
-#[derive(Deserialize, Serialize, Debug, Clone)]
+#[derive(Deserialize, Serialize, Debug, Clone, ToSchema)]
 pub(crate) struct EventSubscription {
     pub(crate) id: i32,
     pub(crate) created: DateTime<Utc>,
@@ -677,7 +693,7 @@ pub(crate) struct EventEmail {
     pub(crate) attachments: Option<Vec<EmailAttachment>>,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, ToSchema)]
 pub(crate) struct NewsSubscription {
     pub(crate) email: String,
     #[serde(rename = "types")]
@@ -695,7 +711,7 @@ impl NewsSubscription {
     }
 }
 
-#[derive(Serialize, Deserialize, Debug, Eq, PartialEq, Clone, Copy, Hash)]
+#[derive(Serialize, Deserialize, Debug, Eq, PartialEq, Clone, Copy, Hash, ToSchema)]
 pub(crate) enum NewsTopic {
     General,
     Events,
@@ -755,7 +771,7 @@ impl From<NewsTopic> for MessageType {
     }
 }
 
-#[derive(Serialize, Debug, Clone)]
+#[derive(Serialize, Debug, Clone, ToSchema)]
 pub(crate) struct Appointment {
     pub(crate) id: Option<String>,
     pub(crate) sort_index: u32,
@@ -825,7 +841,7 @@ pub(crate) enum EmailType {
     Mitglieder,
 }
 
-#[derive(Deserialize, Debug)]
+#[derive(Deserialize, Debug, ToSchema)]
 pub(crate) struct ContactMessage {
     #[serde(rename = "type")]
     pub(crate) message_type: MessageType,
@@ -939,7 +955,7 @@ pub(crate) struct EmailAttachment {
     pub(crate) data: String,
 }
 
-#[derive(Deserialize, PartialEq, Debug, Clone, Copy)]
+#[derive(Deserialize, PartialEq, Debug, Clone, Copy, ToSchema)]
 pub(crate) enum MessageType {
     General,
     Events,
@@ -1124,7 +1140,7 @@ impl FromEuro for &str {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, ToSchema)]
 pub(crate) struct MembershipApplication {
     pub(crate) salutation: String,
     pub(crate) first_name: String,
@@ -1150,14 +1166,14 @@ fn default_start_date() -> NaiveDate {
     Utc::now().date_naive()
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, ToSchema)]
 pub(crate) struct MembershipFamilyMember {
     pub(crate) first_name: String,
     pub(crate) last_name: String,
     pub(crate) birthday: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, ToSchema)]
 pub(crate) enum MembershipType {
     Fitness,
     Family,
