@@ -1632,6 +1632,9 @@ mod tests {
         let spec = serde_json::to_value(spec_openapi()).expect("spec should serialize");
         let schemas = &spec["components"]["schemas"];
 
+        // These pin the canonical forms consumers should send, not full
+        // validity: calendar dates and IBAN checksums stay in parse_birthday
+        // and validate_iban, whose parsers are more lenient on input.
         let birthday = r"^\d{2}\.\d{2}\.\d{4}$";
         assert_eq!(
             schemas["MembershipApplication"]["properties"]["birthday"]["pattern"], birthday,
