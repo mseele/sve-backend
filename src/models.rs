@@ -503,6 +503,7 @@ pub(crate) struct EventBooking {
     pub(crate) comments: Option<String>,
     pub(crate) custom_values: Vec<String>,
     pub(crate) token: Option<String>,
+    #[schema(pattern = "^[A-Z]{2}[0-9]{2}[A-Z0-9]{1,30}$")]
     pub(crate) iban: Option<String>,
 }
 
@@ -1155,9 +1156,11 @@ pub(crate) struct MembershipApplication {
     pub(crate) email: String,
     pub(crate) phone: String,
     pub(crate) gender: String,
+    #[schema(pattern = "^\\d{2}\\.\\d{2}\\.\\d{4}$")]
     pub(crate) birthday: String,
     #[serde(skip, default = "default_start_date")]
     pub(crate) start_date: NaiveDate,
+    #[schema(pattern = "^[A-Z]{2}[0-9]{2}[A-Z0-9]{1,30}$")]
     pub(crate) iban: String,
     pub(crate) account_owner: String,
     pub(crate) membership_type: MembershipType,
@@ -1174,6 +1177,7 @@ fn default_start_date() -> NaiveDate {
 pub(crate) struct MembershipFamilyMember {
     pub(crate) first_name: String,
     pub(crate) last_name: String,
+    #[schema(pattern = "^\\d{2}\\.\\d{2}\\.\\d{4}$")]
     pub(crate) birthday: String,
 }
 

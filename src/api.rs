@@ -670,6 +670,7 @@ async fn prebooking(
 
 #[derive(Deserialize, ToSchema)]
 struct IbanPayload {
+    #[schema(pattern = "^[A-Z]{2}[0-9]{2}[A-Z0-9]{1,30}$")]
     iban: String,
 }
 
@@ -1624,5 +1625,33 @@ mod tests {
             spec["components"]["schemas"]["BinaryResponse"]["format"],
             "binary"
         );
+    }
+
+    #[test]
+    fn openapi_spec_pins_enforced_wire_formats() {
+        let spec = serde_json::to_value(spec_openapi()).expect("spec should serialize");
+        let schemas = &spec["components"]["schemas"];
+
+        let birthday = r"^\d{2}\.\d{2}\.\d{4}$";
+        assert_eq!(
+            schemas["MembershipApplication"]["properties"]["birthday"]["pattern"], birthday,
+            "applicant birthday must carry the TT.MM.JJJJ wire format"
+        );
+        assert_eq!(
+            schemas["MembershipFamilyMember"]["properties"]["birthday"]["pattern"], birthday,
+            "family member birthday must carry the TT.MM.JJJJ wire format"
+        );
+
+        let iban = r"^[A-Z]{2}[0-9]{2}[A-Z0-9]{1,30}$";
+        for (schema, property) in [
+            ("MembershipApplication", "iban"),
+            ("EventBooking", "iban"),
+            ("IbanPayload", "iban"),
+        ] {
+            assert_eq!(
+                schemas[schema]["properties"][property]["pattern"], iban,
+                "{schema}.{property} must carry the electronic IBAN wire format"
+            );
+        }
     }
 }
