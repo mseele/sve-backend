@@ -1212,17 +1212,18 @@ impl MembershipType {
         }
     }
 
-    /// DFBnet product name of the membership type, as expected by the DVH
+    /// Mitgliedsbeitrag product name of the membership type, as configured
+    /// in the DVH (Finanzen → Produkte & Beiträge) and expected by its
     /// profile import.
     pub(crate) fn get_dfb_due(&self) -> &'static str {
         match self {
-            MembershipType::Fitness => "Sparte Fitness Jahr",
-            MembershipType::Family => "Familienbeitrag beliebige Kinder Jahr",
-            MembershipType::AdultActive => "Aktiver Erwachsener Jahr",
-            MembershipType::AdultSuporting => "Fördermitglied Erwachsener Jahr",
-            MembershipType::AdultPremium => "Premiummitglied Erwachsener Jahr",
-            MembershipType::Youth => "Kind, Jugendliche(r) Jahr",
-            MembershipType::Free => "Beitragsfrei Jahr",
+            MembershipType::Fitness => "Sparte Fitness",
+            MembershipType::Family => "Familienbeitrag beliebige Kinder",
+            MembershipType::AdultActive => "Aktiver Erwachsener",
+            MembershipType::AdultSuporting => "Fördermitglied Erwachsener",
+            MembershipType::AdultPremium => "Premiummitglied Erwachsener",
+            MembershipType::Youth => "Kind, Jugendliche(r)",
+            MembershipType::Free => "Beitragsfrei",
         }
     }
 
@@ -1857,28 +1858,25 @@ mod email_tests {
 
     #[test]
     fn test_get_dfb_due() {
-        assert_eq!(MembershipType::Fitness.get_dfb_due(), "Sparte Fitness Jahr");
+        assert_eq!(MembershipType::Fitness.get_dfb_due(), "Sparte Fitness");
         assert_eq!(
             MembershipType::Family.get_dfb_due(),
-            "Familienbeitrag beliebige Kinder Jahr"
+            "Familienbeitrag beliebige Kinder"
         );
         assert_eq!(
             MembershipType::AdultActive.get_dfb_due(),
-            "Aktiver Erwachsener Jahr"
+            "Aktiver Erwachsener"
         );
         assert_eq!(
             MembershipType::AdultSuporting.get_dfb_due(),
-            "Fördermitglied Erwachsener Jahr"
+            "Fördermitglied Erwachsener"
         );
         assert_eq!(
             MembershipType::AdultPremium.get_dfb_due(),
-            "Premiummitglied Erwachsener Jahr"
+            "Premiummitglied Erwachsener"
         );
-        assert_eq!(
-            MembershipType::Youth.get_dfb_due(),
-            "Kind, Jugendliche(r) Jahr"
-        );
-        assert_eq!(MembershipType::Free.get_dfb_due(), "Beitragsfrei Jahr");
+        assert_eq!(MembershipType::Youth.get_dfb_due(), "Kind, Jugendliche(r)");
+        assert_eq!(MembershipType::Free.get_dfb_due(), "Beitragsfrei");
     }
 
     #[test]
