@@ -500,7 +500,7 @@ mod tests {
         assert_eq!(cell(&range, 1, 24), "");
         // Jan-1 rule: 06.09.2022 -> 01.01.2023
         assert_eq!(cell(&range, 1, 26), "01.01.2023");
-        assert_eq!(cell(&range, 1, 30), "Aktiver Erwachsener Jahr");
+        assert_eq!(cell(&range, 1, 30), "Aktiver Erwachsener");
         assert_eq!(cell(&range, 1, 31), "SEPA-Lastschrift");
         assert_eq!(cell(&range, 1, 32), "DE89370400440532013000");
         assert_eq!(cell(&range, 1, 33), "Max Mustermann");
@@ -539,10 +539,7 @@ mod tests {
 
         // values shared by every row, including family dues on the parent row
         for row in 1..=3 {
-            assert_eq!(
-                cell(&range, row, 30),
-                "Familienbeitrag beliebige Kinder Jahr"
-            );
+            assert_eq!(cell(&range, row, 30), "Familienbeitrag beliebige Kinder");
             assert_eq!(cell(&range, row, 23), "Active");
             // family rows use the parent's email
             assert_eq!(cell(&range, row, 6), "max@example.com");
@@ -590,7 +587,7 @@ mod tests {
         .unwrap();
         let range = read_sheet(bytes);
         assert_eq!(cell(&range, 1, 23), "Passive");
-        assert_eq!(cell(&range, 1, 30), "Fördermitglied Erwachsener Jahr");
+        assert_eq!(cell(&range, 1, 30), "Fördermitglied Erwachsener");
         assert_eq!(cell(&range, 1, 26), "01.01.2023");
         assert_eq!(cell(&range, 1, 24), "");
 
@@ -602,7 +599,7 @@ mod tests {
         .unwrap();
         let range = read_sheet(bytes);
         assert_eq!(cell(&range, 1, 23), "Active");
-        assert_eq!(cell(&range, 1, 30), "Sparte Fitness Jahr");
+        assert_eq!(cell(&range, 1, 30), "Sparte Fitness");
         assert_eq!(cell(&range, 1, 24), "01.01.2023");
         assert_eq!(cell(&range, 1, 26), "");
     }
