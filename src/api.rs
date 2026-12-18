@@ -462,11 +462,8 @@ fn mint_session_jwt(email: &str, hd: Option<&str>, secret: &str) -> Result<Strin
         exp: now + 30 * 24 * 60 * 60,
         iat: now,
     };
-    let token = jsonwebtoken::encode(
-        &Header::new(Algorithm::HS256),
-        &claims,
-        &EncodingKey::from_secret(secret.as_bytes()),
-    )?;
+    let encoding_key = EncodingKey::from_secret(secret.as_bytes())?;
+    let token = jsonwebtoken::encode(&Header::new(Algorithm::HS256), &claims, &encoding_key)?;
     Ok(token)
 }
 
@@ -476,7 +473,7 @@ fn verify_session_jwt(token: &str, secret: &str) -> Result<Claims> {
     validation.validate_exp = true;
     let token_data = decode::<Claims>(
         token,
-        &DecodingKey::from_secret(secret.as_bytes()),
+        &DecodingKey::from_secret(secret.as_bytes())?,
         &validation,
     )?;
     Ok(token_data.claims)
@@ -1243,7 +1240,7 @@ mod tests {
         let token = jsonwebtoken::encode(
             &Header::new(Algorithm::HS256),
             &claims,
-            &EncodingKey::from_secret(secret.as_bytes()),
+            &EncodingKey::from_secret(secret.as_bytes()).unwrap(),
         )
         .unwrap();
         assert!(verify_session_jwt(&token, &secret).is_err());

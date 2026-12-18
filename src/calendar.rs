@@ -47,7 +47,7 @@ impl GoogleCalendarApi {
             .map_err(|e| anyhow!("Error loading credentials: {e}"))?;
 
         let connector = hyper_rustls::HttpsConnectorBuilder::new()
-            .with_native_roots()
+            .with_provider_and_native_roots(rustls::crypto::aws_lc_rs::default_provider())
             .unwrap()
             .https_only()
             .enable_http2()

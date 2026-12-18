@@ -154,11 +154,10 @@ impl JwksFetcher for FakeJwksFetcher {
 
 #[cfg(test)]
 pub(crate) fn generate_test_rsa_key() -> (DecodingKey, EncodingKey) {
-    use rsa::RsaPrivateKey;
     use rsa::pkcs1::{EncodeRsaPrivateKey, EncodeRsaPublicKey};
+    use rsa::{Generate, PrivateKey};
 
-    let mut rng = rsa::rand_core::OsRng;
-    let private_key = RsaPrivateKey::new(&mut rng, 2048).unwrap();
+    let private_key = PrivateKey::generate();
     let der = private_key.to_pkcs1_der().unwrap();
     let encoding_key = EncodingKey::from_rsa_der(der.as_bytes());
     let public_key = private_key.to_public_key();
