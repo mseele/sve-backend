@@ -2,6 +2,29 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.21.1] - 2026-12-18
+
+### Bug Fixes
+
+- Emit query params as query and cover wire formats
+- Match DVH Beitrag product names
+
+### Features
+
+- Serve OpenAPI spec of the public API
+- Extend OpenAPI spec to the admin API
+- Pin enforced wire formats in OpenAPI schemas
+
+### Refactor
+
+- Make route composition state-free
+- Clarify state attachment entry point
+
+### Testing
+
+- Assert the openapi endpoint is served
+- Note patterns pin canonical wire forms
+
 ## [2.21.0] - 2026-12-09
 
 ### Bug Fixes
